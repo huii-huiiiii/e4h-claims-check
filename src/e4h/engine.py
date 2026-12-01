@@ -1,0 +1,327 @@
+"""Rules engine: predicts whether each claim gets paid, and if not, which code.
+
+Works in two stages:
+
+1. Checks that only need the claim plus lookup tables (visits, authorizations,
+   dates, modifiers). These run on whole columns at once with pandas.
+
+2. Checks that depend on earlier claims: duplicates, Harbor's daily cap and
+   authorization balances. A claim only uses up units if it gets paid, so
+   these need the claims in submission order - one pass with a few dicts.
+
+Every piece of stage-2 state is per patient (an authorization belongs to one
+patient), so the claims can be split by patient and run separately.
+tests/test_engine.py checks that splitting gives identical results.
+
+Claims that already have an outcome (history) use their real outcome when
+deciding what got paid. Claims without one (to check) use our prediction.
+"""
+
+from collections import defaultdict
+
+import pandas as pd
+
+ALL_CODES = ["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10"]
+
+
+# ---------------------------------------------------------------------------
+# Setup
+# ---------------------------------------------------------------------------
+
+def combine_claims(history, to_check):
+    """History and to-check claims in one table.
+
+    They have to be run together: to-check claims are submitted in between
+    history claims and use up the same authorizations.
+    """
+    pending = to_check.copy()
+    pending["status"] = pd.NA
+    return pd.concat([history, pending], ignore_index=True)
+
+
+def add_visit_minutes(claims, visits):
+    """Verified minutes for each claim's patient, service and day.
+
+    Several visits on the same day for the same service are added together.
+    Also flags claims that have a visit which isn't verified yet - those are
+    fixable by chasing the coordinator, unlike claims with no visit at all.
+    """
+    keys = ["patient_id", "service_code", "service_date"]
+
+    # astype(bool) + .loc so an empty table still filters rows rather than
+    # being read as a list of column names.
+    is_verified = visits["is_verified"].astype(bool)
+
+    verified = visits.loc[is_verified]
+    verified_minutes = verified.groupby(keys)["minutes"].sum().rename("verified_minutes")
+
+    unverified = visits.loc[~is_verified]
+    unverified_ids = unverified.groupby(keys)["visit_id"].first().rename("unverified_visit_id")
+
+    claims = claims.merge(verified_minutes, how="left",
+                          left_on=["patient_id", "service_code", "date_of_service"],
+                          right_index=True)
+    claims = claims.merge(unverified_ids, how="left",
+                          left_on=["patient_id", "service_code", "date_of_service"],
+                          right_index=True)
+
+    claims["verified_minutes"] = claims["verified_minutes"].fillna(0).astype("int64")
+    return claims
+
+
+def add_auth_details(claims, auths):
+    """Details of the authorization each claim quotes (blank if none or unknown)."""
+    quoted = auths.rename(columns={
+        "patient_id": "auth_patient_id",
+        "service_code": "auth_service_code",
+        "payer_id": "auth_payer_id",
+        "start_date": "auth_start",
+        "end_date": "auth_end",
+    })
+    return claims.merge(quoted, how="left", on="auth_id")
+
+
+def rule_applies(claims, rule):
+    """True for claims this rule covers: right payer and date of service in range."""
+    applies = claims["payer_id"] == rule.payer_id
+    if rule.from_date:
+        applies &= claims["date_of_service"] >= pd.Timestamp(rule.from_date)
+    if rule.until_date:
+        applies &= claims["date_of_service"] <= pd.Timestamp(rule.until_date)
+    return applies
+
+
+def billable_units(minutes, rounding):
+    """Units a payer allows for a number of verified minutes."""
+    full_units = minutes // 15
+    if rounding == "eight_minute_rule":
+        leftover = minutes % 15
+        return full_units + (leftover >= 8).astype("int64")
+    return full_units
+
+
+# ---------------------------------------------------------------------------
+# Stage 1 - checks that don't depend on other claims
+# ---------------------------------------------------------------------------
+# Each returns {code: True where the claim breaks the rule}.
+
+def check_visit_required(claims, rule):
+    return {"D01": claims["verified_minutes"] == 0}
+
+
+def check_units_within_visit_time(claims, rule):
+    # Only meaningful when there is a visit - otherwise it's a D01.
+    allowed = billable_units(claims["verified_minutes"], rule.rounding)
+    has_visit = claims["verified_minutes"] > 0
+    return {"D09": has_visit & (claims["units"] > allowed)}
+
+
+def check_authorization(claims, rule):
+    # D02 (not enough units left) depends on earlier claims, so it's in stage 2.
+    missing = claims["auth_id"].isna()
+
+    matches = (
+        (claims["auth_patient_id"] == claims["patient_id"])
+        & (claims["auth_service_code"] == claims["service_code"])
+        & (claims["auth_payer_id"] == claims["payer_id"])
+        & (claims["date_of_service"] >= claims["auth_start"])
+        & (claims["date_of_service"] <= claims["auth_end"])
+    )
+    # Comparisons against a blank (unknown auth) give NA - treat as no match.
+    matches = matches.fillna(False).astype(bool)
+
+    return {"D07": missing, "D08": ~missing & ~matches}
+
+
+def check_filing_limit(claims, rule):
+    days_taken = (claims["submitted_date"] - claims["date_of_service"]).dt.days
+    return {"D03": days_taken > rule.days}
+
+
+def check_required_modifier(claims, rule):
+    is_weekend = claims["date_of_service"].dt.day_of_week >= 5   # Mon=0 ... Sun=6
+    if rule.days == "weekends":
+        right_day = is_weekend
+    elif rule.days == "weekdays":
+        right_day = ~is_weekend
+    else:
+        right_day = pd.Series(True, index=claims.index)
+
+    covered = (claims["service_code"] == rule.service_code) & right_day
+    wrong_modifier = claims["modifier"].fillna("") != rule.modifier
+    return {"D04": covered & wrong_modifier}
+
+
+def check_unit_multiple(claims, rule):
+    return {"D10": claims["units"] % rule.multiple != 0}
+
+
+STAGE_1_CHECKS = {
+    "visit_required": check_visit_required,
+    "units_within_visit_time": check_units_within_visit_time,
+    "authorization_required": check_authorization,
+    "filing_limit": check_filing_limit,
+    "required_modifier": check_required_modifier,
+    "unit_multiple": check_unit_multiple,
+}
+
+
+def run_stage_1(claims, rulebook):
+    """One True/False column per denial code."""
+    broken = pd.DataFrame(False, index=claims.index, columns=ALL_CODES)
+
+    for rule in rulebook.rules:
+        check = STAGE_1_CHECKS.get(rule.type)
+        if check is None:
+            continue   # stage-2 rule types are handled in run_stage_2
+        applies = rule_applies(claims, rule)
+        for code, fails in check(claims, rule).items():
+            broken[code] |= applies & fails.fillna(False).astype(bool)
+
+    return broken
+
+
+# ---------------------------------------------------------------------------
+# Stage 2 - checks that depend on earlier claims
+# ---------------------------------------------------------------------------
+
+def stage_2_settings(claims, rulebook):
+    """Work out per claim which stage-2 rules apply, before looping.
+
+    Doing this up front keeps the loop itself short and fast.
+    """
+    settings = pd.DataFrame(index=claims.index)
+    settings["check_duplicates"] = False
+    settings["check_balance"] = False
+    settings["daily_max"] = pd.NA
+
+    for rule in rulebook.rules:
+        applies = rule_applies(claims, rule)
+        if rule.type == "no_duplicates":
+            settings.loc[applies, "check_duplicates"] = True
+        elif rule.type == "authorization_required":
+            settings.loc[applies, "check_balance"] = True
+        elif rule.type == "daily_unit_max":
+            settings.loc[applies, "daily_max"] = rule.max_units
+
+    return settings
+
+
+def run_stage_2(claims, broken, rulebook):
+    """Walk through claims in submission order, tracking what's been billed and paid."""
+    rows = claims[["payer_id", "patient_id", "service_code", "date_of_service", "units",
+                   "auth_id", "units_authorized", "frequency_code", "status"]].copy()
+    rows = rows.join(stage_2_settings(claims, rulebook))
+    rows["has_auth_problem"] = broken["D07"] | broken["D08"]
+    rows["failed_stage_1"] = broken.any(axis=1)
+
+    units_paid_on_auth = defaultdict(int)   # auth_id -> units paid so far
+    units_paid_on_day = defaultdict(int)    # (payer, patient, date) -> units paid so far
+    already_billed = set()                  # (payer, patient, service, date)
+
+    duplicate = []
+    over_daily_max = []
+    over_auth_balance = []
+    auth_units_left = []    # kept as evidence for fixes and the UI
+    day_units_left = []
+
+    for row in rows.itertuples():
+        day_key = (row.payer_id, row.patient_id, row.date_of_service)
+        bill_key = day_key + (row.service_code,)
+
+        # D05 - a new claim for something already billed. Corrected claims
+        # (frequency 7) are processed in their own right, so they're exempt.
+        is_duplicate = (
+            row.check_duplicates
+            and row.frequency_code == "1"
+            and bill_key in already_billed
+        )
+        already_billed.add(bill_key)
+
+        # D06 - patient's paid units for the day would go over the cap.
+        day_left = pd.NA
+        is_over_daily_max = False
+        if not pd.isna(row.daily_max):
+            day_left = row.daily_max - units_paid_on_day[day_key]
+            is_over_daily_max = row.units > day_left
+
+        # D02 - not enough units left on the authorization. Only meaningful
+        # when the claim quotes a valid authorization.
+        auth_left = pd.NA
+        is_over_balance = False
+        if row.check_balance and not row.has_auth_problem:
+            auth_left = row.units_authorized - units_paid_on_auth[row.auth_id]
+            is_over_balance = row.units > auth_left
+
+        # Did it get paid? Real outcome if we have one, otherwise our prediction.
+        if pd.isna(row.status):
+            any_failure = row.failed_stage_1 or is_duplicate or is_over_daily_max or is_over_balance
+            paid = not any_failure
+        else:
+            paid = row.status == "paid"
+
+        if paid:
+            units_paid_on_auth[row.auth_id] += row.units
+            units_paid_on_day[day_key] += row.units
+
+        duplicate.append(is_duplicate)
+        over_daily_max.append(is_over_daily_max)
+        over_auth_balance.append(is_over_balance)
+        auth_units_left.append(auth_left)
+        day_units_left.append(day_left)
+
+    broken["D05"] = duplicate
+    broken["D06"] = over_daily_max
+    broken["D02"] = over_auth_balance
+    return broken, auth_units_left, day_units_left
+
+
+# ---------------------------------------------------------------------------
+# Putting it together
+# ---------------------------------------------------------------------------
+
+def in_reporting_order(codes, payer_id, rulebook):
+    """Sort a claim's broken rules into the order the payer reports them.
+
+    The payer only reports the first one. A code missing from the payer's
+    order goes last rather than being dropped.
+    """
+    order = rulebook.reporting_order.get(payer_id, ALL_CODES)
+
+    def position(code):
+        return order.index(code) if code in order else len(order)
+
+    return sorted(codes, key=position)
+
+
+def run_engine(claims, auths, visits, rulebook):
+    """Check every claim. Returns the claims with prediction and evidence columns added.
+
+    Added columns:
+      failed_codes     every rule the claim breaks, most important first
+      predicted_code   the code we expect the payer to report (blank if paid)
+      predicted_status "paid" or "denied"
+      verified_minutes, unverified_visit_id, auth_units_left, day_units_left
+    """
+    claims = claims.sort_values(["submitted_date", "claim_id"]).reset_index(drop=True)
+    claims = add_visit_minutes(claims, visits)
+    claims = add_auth_details(claims, auths)
+
+    broken = run_stage_1(claims, rulebook)
+    broken, auth_units_left, day_units_left = run_stage_2(claims, broken, rulebook)
+
+    claims["auth_units_left"] = pd.array(auth_units_left, dtype="Int64")
+    claims["day_units_left"] = pd.array(day_units_left, dtype="Int64")
+
+    failed_codes = []
+    for row, payer_id in zip(broken.itertuples(index=False), claims["payer_id"]):
+        codes = [code for code, is_broken in zip(ALL_CODES, row) if is_broken]
+        failed_codes.append(in_reporting_order(codes, payer_id, rulebook))
+
+    claims["failed_codes"] = failed_codes
+    # Fix the type to text - otherwise a batch with no denials at all comes
+    # out as a generic object column, which doesn't line up with other batches.
+    first_codes = [codes[0] if codes else None for codes in failed_codes]
+    claims["predicted_code"] = pd.Series(first_codes, index=claims.index, dtype="str")
+    claims["predicted_status"] = ["denied" if codes else "paid" for codes in failed_codes]
+    return claims

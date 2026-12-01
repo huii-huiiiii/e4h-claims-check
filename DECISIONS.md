@@ -96,6 +96,29 @@ Each entry records what was decided, why, the evidence, the alternatives and the
   - **Parallel safety is proven, not assumed.** All state is keyed by patient, so a partition test asserts that running the engine per patient group gives identical results. A 100× synthetic scale benchmark measures linear growth.
 - **Origin:** **the user asked whether the code was vectorised or parallelised.** Claude acknowledged that the planning-stage prototype was neither, and that it contained an O(claims × authorizations) lookup scan.
 - **Production:** at E4H scale, partitioning by patient, indexed database lookups, event-driven re-checks and a running authorization ledger matter more than Python-level speed.
+- **Measured results** (real engine, `scripts/benchmark.py`, single core):
+
+  | Copies of the data | Claims | Time | Per claim |
+  |---|---|---|---|
+  | 10× | 43,760 | 0.84 s | 19 µs |
+  | 100× | 437,600 | 9.0 s | 21 µs |
+
+  - Growth is linear.
+  - At E4H's estimated 1.3M claims a day, that's about 30 s on one core.
+  - It is slower than the planning prototype's 4.4 µs, because the real engine does joins, a rule loop and evidence columns.
+  - The partition test passes: splitting patients into two groups gives identical predictions.
+
+### D11. Engine results and known limitation (2026-12-01)
+
+- **Backtest with the reference rulebook:**
+  - 98.07% exact on 3,830 history claims; 98.38% on paid versus denied; 99.97% excluding D99.
+  - 46 tests pass.
+- **Reporting order adjusted:** D03 now comes before D05. The history shows late filing reported ahead of duplicate. This fixed the one D03/D05 mismatch from exploration.
+- **The one remaining non-D99 miss is C012372** (paid; we predict D02).
+  - Its authorization (28 units) is shared with *pending* claim C021301, submitted 29 Sep, which we predict paid, so it uses 8 units first.
+  - The real outcome implies C021301 didn't draw down first: either it will be denied for a reason no rule captures, or there's an ordering quirk.
+  - With only one case, we record it as a limitation rather than tune the engine to fit.
+- **D99** (73 claims) is unpredictable by design. 12 of these are amendment-3 denials coded D99 instead of D10.
 
 ### D10. Reference rulebook (2026-12-01)
 
@@ -108,6 +131,27 @@ Each entry records what was decided, why, the evidence, the alternatives and the
   2. Amendment 3's source is a denial remark in the claims history. **Its 1 July start date is inferred from outcomes**, not documented.
   3. Harbor has no `filing_limit` rule, because its manual says it has no limit.
   4. The per-payer reporting order is inferred from the history.
+
+### D12. Agencies, storage and "compute on change, read on login" (2026-12-01)
+
+- **Decision:** the engine runs over all claims, but each agency sees only its own work list.
+  - The prototype has an agency selector, standing in for login, and a `work_list(results, agency_id)` function.
+  - No database in the prototype: CSV inputs, and JSON for saved decisions (approved rules, accepted fixes).
+- **Why split computation by patient, not agency:**
+  - Payer limits (authorization, daily cap, duplicates) belong to the patient.
+  - In this data every patient has exactly one agency, so agency batches are also safe. Both split tests prove this, and `load.py` flags any patient billed by two agencies.
+- **Caregivers:** no payer rule involves the caregiver. All 140 caregivers visit patients from several agencies, and this doesn't affect claim checking.
+- **Production (future work):**
+  - A database with indexes on agency, patient, authorization and date, plus row-level security so agencies can't see each other's data.
+  - The engine runs on data changes and stores results per claim with `agency_id`. A biller's login is an indexed read of precomputed results, not an engine run.
+  - Only `load.py` knows about CSVs, so swapping in a database doesn't touch the engine.
+- **Origin:** **the user asked:**
+  - whether the dashboard should be per agency;
+  - whether caregivers moving between agencies breaks aggregation;
+  - whether we need a database;
+  - whether partitioning data by agency would be more scalable.
+
+  Claude checked the data (patients never span agencies; caregivers always do) and separated the compute path from the read path.
 
 ### D8. Process decisions (2026-12-01)
 

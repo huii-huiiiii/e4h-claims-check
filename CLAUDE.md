@@ -17,6 +17,7 @@ The approved design is recorded in `DECISIONS.md`.
   - `reference.json` is the hand-checked reference rulebook. Claude drafted it from the payer documents; the user reviews it. The AI rule reader is scored against it.
 - `app/`: Streamlit UI.
 - `tests/`: pytest.
+- `scripts/benchmark.py`: scale benchmark (1×, 10× and 100× copies of the data).
 - `outputs/`: generated files (e.g. `predictions.csv`).
 
 ## Commands

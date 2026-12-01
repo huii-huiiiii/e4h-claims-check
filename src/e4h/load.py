@@ -241,5 +241,16 @@ def load_all(data_dir=DATA_DIR):
     auths, auths_report = load_authorizations(data_dir)
     visits, visits_report = load_evv(data_dir)
 
+    # Payer limits (authorizations, daily caps) belong to the patient, not the
+    # agency. If a patient is ever billed by two agencies, checking each agency
+    # on its own would miss the other agency's claims - so flag it.
+    all_claims = pd.concat([history, to_check])
+    agencies_per_patient = all_claims.groupby("patient_id")["agency_id"].nunique()
+    shared = agencies_per_patient[agencies_per_patient > 1]
+    if len(shared) > 0:
+        history_report.problems.append(
+            f"{len(shared)} patients billed by more than one agency, e.g. {shared.index[0]}"
+        )
+
     reports = [history_report, to_check_report, auths_report, visits_report]
     return Dataset(history, to_check, auths, visits, reports)
