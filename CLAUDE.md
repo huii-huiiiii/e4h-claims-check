@@ -10,9 +10,11 @@ The approved design is recorded in `DECISIONS.md`.
 - `data/raw/`: supplied synthetic data. **Read-only: never modify.** All cleaning happens in code (`src/e4h/load.py`).
 - `src/e4h/`: application logic.
   - `load.py`: data cleaning
-  - `rules/`: rule schema and `rulebook.json`
+  - `rules.py`: the rule template (pydantic) and the quote check
   - `engine.py`, `fixes.py`, `backtest.py`
   - `ai/`: LLM client, rule reader
+- `rulebooks/`: rulebooks as data.
+  - `reference.json` is the hand-checked reference rulebook. Claude drafted it from the payer documents; the user reviews it. The AI rule reader is scored against it.
 - `app/`: Streamlit UI.
 - `tests/`: pytest.
 - `outputs/`: generated files (e.g. `predictions.csv`).

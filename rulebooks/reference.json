@@ -1,0 +1,156 @@
+{
+  "name": "Reference rulebook",
+  "reporting_order": {
+    "PY01": ["D01", "D09", "D07", "D08", "D04", "D10", "D02", "D03", "D05", "D06"],
+    "PY02": ["D01", "D09", "D07", "D08", "D04", "D10", "D05", "D06", "D02", "D03"],
+    "PY03": ["D01", "D07", "D08", "D10", "D09", "D04", "D02", "D03", "D05", "D06"]
+  },
+  "rules": [
+
+    {
+      "type": "visit_required",
+      "payer_id": "PY01",
+      "source": "payers/PY01_northwind_provider_manual.md",
+      "quote": "All personal care (T1019), respite (T1005) and attendant care (S5125) services must be supported by a verified EVV record for the member, service and date of service."
+    },
+    {
+      "type": "units_within_visit_time",
+      "payer_id": "PY01",
+      "rounding": "eight_minute_rule",
+      "source": "payers/PY01_northwind_provider_manual.md",
+      "quote": "Northwind follows the 8-minute rule: after the last full 15-minute unit, a remaining 8 minutes or more may be billed as one further unit; 7 minutes or fewer may not."
+    },
+    {
+      "type": "authorization_required",
+      "payer_id": "PY01",
+      "source": "payers/PY01_northwind_provider_manual.md",
+      "quote": "Every claim must carry the Northwind prior authorization number covering the member, service and date of service."
+    },
+    {
+      "type": "filing_limit",
+      "payer_id": "PY01",
+      "days": 30,
+      "until_date": "2026-07-31",
+      "source": "payers/PY01_northwind_provider_manual.md",
+      "quote": "Claims must be received within 30 calendar days of the date of service."
+    },
+    {
+      "type": "filing_limit",
+      "payer_id": "PY01",
+      "days": 45,
+      "from_date": "2026-08-01",
+      "source": "payers/PY01_northwind_bulletin_2026-07.md",
+      "quote": "For dates of service on or after 1 August 2026, claims must be received within 45 calendar days of the date of service."
+    },
+    {
+      "type": "no_duplicates",
+      "payer_id": "PY01",
+      "source": "payers/PY01_northwind_provider_manual.md",
+      "quote": "Northwind denies any claim that duplicates one already received."
+    },
+
+    {
+      "type": "visit_required",
+      "payer_id": "PY02",
+      "source": "payers/PY02_harbor_provider_manual.md",
+      "quote": "Harbor pays only for care supported by a verified EVV visit on the date of service for the same member and service."
+    },
+    {
+      "type": "units_within_visit_time",
+      "payer_id": "PY02",
+      "rounding": "whole_units_only",
+      "source": "payers/PY02_harbor_provider_manual.md",
+      "quote": "Only complete 15-minute increments of verified time may be billed."
+    },
+    {
+      "type": "authorization_required",
+      "payer_id": "PY02",
+      "source": "payers/PY02_harbor_provider_manual.md",
+      "quote": "Claims must reference the member's current Harbor authorization for the service billed."
+    },
+    {
+      "type": "required_modifier",
+      "payer_id": "PY02",
+      "service_code": "T1019",
+      "modifier": "U2",
+      "days": "all",
+      "until_date": "2026-08-31",
+      "source": "payers/PY02_harbor_provider_manual.md",
+      "quote": "Personal care (T1019) must be billed with modifier U2."
+    },
+    {
+      "type": "required_modifier",
+      "payer_id": "PY02",
+      "service_code": "T1019",
+      "modifier": "U2",
+      "days": "weekdays",
+      "from_date": "2026-09-01",
+      "source": "payers/PY02_harbor_bulletin_2026-08.md",
+      "quote": "Weekday T1019 continues to use U2."
+    },
+    {
+      "type": "required_modifier",
+      "payer_id": "PY02",
+      "service_code": "T1019",
+      "modifier": "U3",
+      "days": "weekends",
+      "from_date": "2026-09-01",
+      "source": "payers/PY02_harbor_bulletin_2026-08.md",
+      "quote": "personal care (T1019) delivered on a Saturday or Sunday must be billed with modifier U3 instead of U2."
+    },
+    {
+      "type": "daily_unit_max",
+      "payer_id": "PY02",
+      "max_units": 32,
+      "source": "payers/PY02_harbor_provider_manual.md",
+      "quote": "A member may receive no more than 32 units per day across all HCBS services combined."
+    },
+    {
+      "type": "no_duplicates",
+      "payer_id": "PY02",
+      "source": "payers/PY02_harbor_provider_manual.md",
+      "quote": "Harbor checks every claim against its claims history and denies duplicates."
+    },
+
+    {
+      "type": "visit_required",
+      "payer_id": "PY03",
+      "source": "payers/PY03_summit_provider_manual.md",
+      "quote": "Summit requires a verified EVV record for each billed date of service, member and service."
+    },
+    {
+      "type": "units_within_visit_time",
+      "payer_id": "PY03",
+      "rounding": "whole_units_only",
+      "source": "payers/PY03_summit_provider_manual.md",
+      "quote": "Bill in 15-minute units of verified time; partial units are not billable, and units above verified time will be denied."
+    },
+    {
+      "type": "authorization_required",
+      "payer_id": "PY03",
+      "source": "payers/PY03_summit_provider_manual.md",
+      "quote": "A Summit authorization number is mandatory on every claim."
+    },
+    {
+      "type": "filing_limit",
+      "payer_id": "PY03",
+      "days": 60,
+      "source": "payers/PY03_summit_provider_manual.md",
+      "quote": "Claims must be received within 60 calendar days of the date of service."
+    },
+    {
+      "type": "no_duplicates",
+      "payer_id": "PY03",
+      "source": "payers/PY03_summit_provider_manual.md",
+      "quote": "Duplicate submissions are denied."
+    },
+    {
+      "type": "unit_multiple",
+      "payer_id": "PY03",
+      "multiple": 4,
+      "from_date": "2026-07-01",
+      "source": "claims_history.csv",
+      "quote": "Contract amendment 3: services must be billed in whole hours"
+    }
+  ]
+}

@@ -97,6 +97,18 @@ Each entry records what was decided, why, the evidence, the alternatives and the
 - **Origin:** **the user asked whether the code was vectorised or parallelised.** Claude acknowledged that the planning-stage prototype was neither, and that it contained an O(claims × authorizations) lookup scan.
 - **Production:** at E4H scale, partitioning by patient, indexed database lookups, event-driven re-checks and a running authorization ledger matter more than Python-level speed.
 
+### D10. Reference rulebook (2026-12-01)
+
+- **Decision:** `rulebooks/reference.json` holds 20 hand-checked rules from the five payer documents plus Summit amendment 3.
+  - Every quote is verified word for word against its source file by a test.
+  - The engine is built against it, and the AI rule reader will be scored against it.
+- **Origin:** Claude suggested the user write it, for ownership. **The user chose to have Claude draft it** after discussing why it's needed. The user renamed it from "gold rulebook" to "reference rulebook" for plain English.
+- **Judgement calls to review:**
+  1. Harbor's 1 September modifier change is written as three rules: U2 all days until 31 Aug; U2 weekdays from 1 Sep; U3 weekends from 1 Sep.
+  2. Amendment 3's source is a denial remark in the claims history. **Its 1 July start date is inferred from outcomes**, not documented.
+  3. Harbor has no `filing_limit` rule, because its manual says it has no limit.
+  4. The per-payer reporting order is inferred from the history.
+
 ### D8. Process decisions (2026-12-01)
 
 - **User's choices:**
