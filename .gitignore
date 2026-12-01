@@ -1,0 +1,17 @@
+# Secrets — never commit
+.env
+.streamlit/secrets.toml
+
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Original supplied materials (kept locally; the app uses the copy in data/raw/)
+Resonance - graduate preparation data/
+*.pdf
+*.docx
+
+# Personal working notes (not part of the submission unless chosen)
+Project_briefing.md

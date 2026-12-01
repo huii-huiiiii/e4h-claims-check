@@ -1,0 +1,38 @@
+# Exchange4Health claims assistant: project guide
+
+Take-home prototype for Resonance. A pre-submission claims checker for home care agency billers:
+- A deterministic rules engine predicts payer denials and suggests verified fixes.
+- An AI "rule reader" turns payer documents into rule proposals that a human approves.
+
+The approved design is recorded in `DECISIONS.md`.
+
+## Layout
+- `data/raw/`: supplied synthetic data. **Read-only: never modify.** All cleaning happens in code (`src/e4h/load.py`).
+- `src/e4h/`: application logic.
+  - `load.py`: data cleaning
+  - `rules/`: rule schema and `rulebook.json`
+  - `engine.py`, `fixes.py`, `backtest.py`
+  - `ai/`: LLM client, rule reader
+- `app/`: Streamlit UI.
+- `tests/`: pytest.
+- `outputs/`: generated files (e.g. `predictions.csv`).
+
+## Commands
+- Activate the venv: `.\.venv\Scripts\Activate.ps1` (PowerShell)
+- Run the tests: `python -m pytest`
+- Run the app: `streamlit run app/Home.py`
+
+## Rules for working on this project
+- **Rule logic is code; rule parameters are data.**
+  - Payer-specific values live in `rulebook.json`, with source quotes.
+  - Rule *types* are Python functions with unit tests.
+- **Never use an LLM per claim.** Claim checking must stay deterministic. The LLM is used only to propose rulebook changes, and always behind validation plus human approval.
+- **API key:** read only from `E4H_ANTHROPIC_API_KEY` in `.env`, via python-dotenv.
+  - Never use the name `ANTHROPIC_API_KEY`.
+  - Never print, log or commit the key.
+- **Cache LLM responses** to disk so demos and tests don't re-spend credit and work offline.
+- **Don't commit or push without the user's explicit approval.**
+- **The user is learning:** explain significant code and design decisions in plain terms.
+- **Keep the records current:**
+  - `DECISIONS.md` (decisions, alternatives, evidence) and `LEARNING.md` (concepts).
+  - Record the user's contributions only as they actually happened.
