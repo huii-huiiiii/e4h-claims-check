@@ -86,6 +86,17 @@ Each entry records what was decided, why, the evidence, the alternatives and the
 - **Production alternative:** an event-driven API (FastAPI-style) inside E4H's billing UI, plus an indexed database and a running authorization ledger.
 - **API key:** stored as `E4H_ANTHROPIC_API_KEY` in `.env`, deliberately not `ANTHROPIC_API_KEY`, to avoid overriding the Claude Code subscription login.
 
+### D9. Engine performance design (2026-12-01)
+
+- **Decision:**
+  - **Stateless checks** (D01, D03, D04, D07, D08, D09, D10) are vectorised with pandas: whole-column operations and indexed joins.
+  - **Stateful checks** (D02, D05, D06) run in a single pass in submission order, using dictionary state: O(n log n) to sort, then O(n).
+  - No table scans anywhere.
+  - No multiprocessing in the prototype, because process start-up costs more than the work itself at 4k claims.
+  - **Parallel safety is proven, not assumed.** All state is keyed by patient, so a partition test asserts that running the engine per patient group gives identical results. A 100× synthetic scale benchmark measures linear growth.
+- **Origin:** **the user asked whether the code was vectorised or parallelised.** Claude acknowledged that the planning-stage prototype was neither, and that it contained an O(claims × authorizations) lookup scan.
+- **Production:** at E4H scale, partitioning by patient, indexed database lookups, event-driven re-checks and a running authorization ledger matter more than Python-level speed.
+
 ### D8. Process decisions (2026-12-01)
 
 - **User's choices:**

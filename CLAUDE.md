@@ -22,6 +22,12 @@ The approved design is recorded in `DECISIONS.md`.
 - Run the tests: `python -m pytest`
 - Run the app: `streamlit run app/Home.py`
 
+## Code style
+- Write code a human can read top to bottom. Use small, single-purpose functions with plain names.
+- One step per line. Don't cram several operations onto a line when spreading them out reads better at the same cost.
+- Comments read like an engineer's own notes: *why* something is done, or a data quirk worth remembering. Don't narrate the obvious or write in a chatty, explanatory tone.
+- Keep it as simple as possible while staying robust. No needless abstraction, classes or type gymnastics.
+
 ## Rules for working on this project
 - **Rule logic is code; rule parameters are data.**
   - Payer-specific values live in `rulebook.json`, with source quotes.
