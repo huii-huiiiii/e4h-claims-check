@@ -130,14 +130,18 @@ def ask(system, user, output_format, model):
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
         )
-    except anthropic.AuthenticationError:
-        raise AIUnavailable("The API key was rejected. Check E4H_ANTHROPIC_API_KEY in .env.")
-    except anthropic.RateLimitError:
-        raise AIUnavailable("Rate limited by the API. Wait a minute and try again.")
-    except anthropic.APIConnectionError:
-        raise AIUnavailable("Couldn't reach the API. Check the internet connection.")
+    # "from error" keeps the original error attached, for anyone debugging.
+    except anthropic.AuthenticationError as error:
+        raise AIUnavailable("The API key was rejected. Check E4H_ANTHROPIC_API_KEY in .env.") from error
+    except anthropic.RateLimitError as error:
+        raise AIUnavailable("Rate limited by the API. Wait a minute and try again.") from error
+    except anthropic.APIConnectionError as error:
+        raise AIUnavailable("Couldn't reach the API. Check the internet connection.") from error
     except anthropic.APIStatusError as error:
-        raise AIUnavailable(f"The API returned an error ({error.status_code}).")
+        raise AIUnavailable(f"The API returned an error ({error.status_code}).") from error
+    except ValueError as error:
+        # The SDK validates the answer against our form; a mismatch lands here.
+        raise AIUnavailable("Claude's answer didn't match the expected form.") from error
 
     if response.stop_reason == "refusal":
         raise AIUnavailable("Claude declined to answer this request.")

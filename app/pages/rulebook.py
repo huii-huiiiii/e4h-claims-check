@@ -284,7 +284,8 @@ st.caption(f"{len(rules)} rules · {verified} of {len(rules)} quotes found word 
            f"contract, which we don't have, so no document states it.")
 
 payer_ids = sorted({rule.payer_id for rule in rules})
-for tab, payer_id in zip(st.tabs([shared.payer_name(payer_id) for payer_id in payer_ids]), payer_ids):
+payer_tabs = st.tabs([shared.payer_name(payer_id) for payer_id in payer_ids])
+for tab, payer_id in zip(payer_tabs, payer_ids, strict=True):
     payer_rules = [rule for rule in rules if rule.payer_id == payer_id]
     tab.dataframe(
         pd.DataFrame({

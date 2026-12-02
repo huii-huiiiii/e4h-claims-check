@@ -21,7 +21,7 @@ DATA_DIR = PROJECT_DIR / "data" / "raw"
 
 # Payer spellings and service codes are data, not code - a new spelling or a
 # new payer is an edit to config/reference_data.json.
-REFERENCE_DATA = json.loads((PROJECT_DIR / "config" / "reference_data.json").read_text())
+REFERENCE_DATA = json.loads((PROJECT_DIR / "config" / "reference_data.json").read_text(encoding="utf-8"))
 
 PAYER_NAMES = {payer_id: info["name"] for payer_id, info in REFERENCE_DATA["payers"].items()}
 SERVICE_CODES = REFERENCE_DATA["service_codes"]
@@ -115,6 +115,24 @@ def parse_dates(values, report, column):
     return dates
 
 
+def parse_numbers(values, report, column, whole=False):
+    """Text to numbers. Anything unreadable becomes NA and is reported, never a crash.
+
+    whole=True gives whole numbers (a nullable integer column, so NA can sit in it).
+    """
+    numbers = pd.to_numeric(values.str.strip(), errors="coerce")
+
+    unreadable = values[numbers.isna()]
+    if len(unreadable) > 0:
+        report.problems.append(
+            f"{column}: {len(unreadable)} unreadable numbers, e.g. {unreadable.iloc[0]!r}"
+        )
+
+    if whole:
+        return numbers.round().astype("Int64")
+    return numbers.astype("float64")
+
+
 def drop_duplicates(claims, report):
     """Remove exact duplicate rows.
 
@@ -160,12 +178,14 @@ def load_claims(filename, has_outcome, data_dir=DATA_DIR):
     claims["date_of_service"] = parse_dates(claims["date_of_service"], report, "date_of_service")
     claims["submitted_date"] = parse_dates(claims["submitted_date"], report, "submitted_date")
 
-    claims["units"] = claims["units"].astype("int64")
-    claims["billed_amount"] = claims["billed_amount"].astype("float64")
+    # Unreadable numbers stay blank here; the engine then marks those claims
+    # "can't check" rather than guessing.
+    claims["units"] = parse_numbers(claims["units"], report, "units", whole=True)
+    claims["billed_amount"] = parse_numbers(claims["billed_amount"], report, "billed_amount")
 
     if has_outcome:
         claims["status"] = claims["status"].str.strip().str.lower()
-        claims["paid_amount"] = claims["paid_amount"].astype("float64")
+        claims["paid_amount"] = parse_numbers(claims["paid_amount"], report, "paid_amount")
         claims["denial_code"] = clean_text(claims["denial_code"], report, "denial_code")
         claims["remark"] = clean_text(claims["remark"], report, "remark")
 
@@ -185,6 +205,15 @@ def load_authorizations(data_dir=DATA_DIR):
 
     auths["start_date"] = parse_dates(auths["start_date"], report, "start_date")
     auths["end_date"] = parse_dates(auths["end_date"], report, "end_date")
+    auths["units_authorized"] = parse_numbers(auths["units_authorized"], report,
+                                              "units_authorized", whole=True)
+
+    # An authorization we can't read can't be relied on. Setting it aside means
+    # claims quoting it are flagged as having no valid authorization - never passed.
+    unusable = auths[["start_date", "end_date", "units_authorized"]].isna().any(axis=1)
+    if unusable.any():
+        report.problems.append(f"{unusable.sum()} authorizations set aside: unreadable dates or units")
+        auths = auths[~unusable].reset_index(drop=True)
     auths["units_authorized"] = auths["units_authorized"].astype("int64")
 
     if auths["auth_id"].duplicated().any():
@@ -205,24 +234,29 @@ def load_evv(data_dir=DATA_DIR):
     visits["service_code"] = clean_text(visits["service_code"], report, "service_code", upper=True)
     visits["verification_status"] = visits["verification_status"].str.strip().str.lower()
 
-    visits["clock_in"] = pd.to_datetime(visits["clock_in"], format="%Y-%m-%d %H:%M")
-    visits["clock_out"] = pd.to_datetime(visits["clock_out"], format="%Y-%m-%d %H:%M")
+    visits["clock_in"] = pd.to_datetime(visits["clock_in"], format="%Y-%m-%d %H:%M", errors="coerce")
+    visits["clock_out"] = pd.to_datetime(visits["clock_out"], format="%Y-%m-%d %H:%M", errors="coerce")
 
     # A visit counts for the day the caregiver clocked in, even if it runs
     # past midnight (billing_basics.md).
     visits["service_date"] = visits["clock_in"].dt.normalize()
 
     duration = visits["clock_out"] - visits["clock_in"]
-    visits["minutes"] = (duration.dt.total_seconds() // 60).astype("int64")
+    visits["minutes"] = (duration.dt.total_seconds() // 60).fillna(0).astype("int64")
 
     # Only verified visits count as proof of care. "manual_edit_pending" and
-    # "rejected" visits exist but don't count yet.
-    visits["is_verified"] = visits["verification_status"] == "verified"
+    # "rejected" visits exist but don't count yet - and nor does a visit whose
+    # times we can't read, since we can't tell how much care it shows.
+    unreadable_times = visits["clock_in"].isna() | visits["clock_out"].isna()
+    if unreadable_times.any():
+        report.problems.append(f"{unreadable_times.sum()} visits with unreadable clock times "
+                               f"(not counted as proof of care)")
+    visits["is_verified"] = (visits["verification_status"] == "verified") & ~unreadable_times
 
     ends_next_day = visits["clock_out"].dt.normalize() > visits["service_date"]
     report.count("overnight visits counted on clock-in date", ends_next_day.sum())
 
-    bad_length = visits["minutes"] <= 0
+    bad_length = (visits["minutes"] <= 0) & ~unreadable_times
     if bad_length.any():
         report.problems.append(f"{bad_length.sum()} visits with zero or negative length")
 

@@ -44,7 +44,7 @@ The approved design is recorded in `DECISIONS.md`.
 
 ## Rules for working on this project
 - **Rule logic is code; rule parameters are data.**
-  - Payer-specific values live in `rulebook.json`, with source quotes.
+  - Payer-specific values live in `rulebooks/reference.json`, with source quotes.
   - Rule *types* are Python functions with unit tests.
 - **Never use an LLM per claim.** Claim checking must stay deterministic. The LLM is used only to propose rulebook changes, and always behind validation plus human approval.
 - **API key:** read only from `E4H_ANTHROPIC_API_KEY` in `.env`, via python-dotenv.

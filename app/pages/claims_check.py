@@ -183,12 +183,12 @@ def show_selection(selected):
             return
 
         # Review fixes change units or the date - a person has to say they checked.
-        checked = True
+        confirmed = True
         if len(review) > 0:
-            checked = st.checkbox(f"I've checked the unit and date changes on these {len(review)} claims")
+            confirmed = st.checkbox(f"I've checked the unit and date changes on these {len(review)} claims")
 
         if st.button(f"Accept {len(to_accept)} fixes", type="primary", icon=":material/done_all:",
-                     disabled=not checked):
+                     disabled=not confirmed):
             st.session_state.accepted.update(to_accept["claim_id"])
             st.rerun()
 

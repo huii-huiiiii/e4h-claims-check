@@ -55,7 +55,14 @@ def find_data_problems(claims, rulebook):
     problems = pd.Series(pd.NA, index=claims.index, dtype="str")
 
     # Checked in reverse order of importance, so the most basic problem is the one shown.
-    units_ok = pd.to_numeric(claims["units"], errors="coerce") > 0
+    # A blank compared with a number is "unknown", not False - fillna turns it into a fail.
+    amount_ok = (pd.to_numeric(claims["billed_amount"], errors="coerce") > 0).fillna(False).astype(bool)
+    problems[~amount_ok] = "Billed amount is missing or unreadable."
+
+    # Anything but new (1) or corrected (7) would slip past the duplicate check.
+    problems[~claims["frequency_code"].isin(["1", "7"])] = "Frequency code must be 1 (new) or 7 (corrected)."
+
+    units_ok = (pd.to_numeric(claims["units"], errors="coerce") > 0).fillna(False).astype(bool)
     problems[~units_ok] = "Units must be a positive number."
 
     problems[~claims["service_code"].isin(list(SERVICE_CODES))] = "Unknown service code."
@@ -384,8 +391,8 @@ def check_claims(claims, auths, visits, rulebook):
     claims["day_units_left"] = pd.array(day_units_left, dtype="Int64")
 
     failed_codes = []
-    for row, payer_id in zip(broken.itertuples(index=False), claims["payer_id"]):
-        codes = [code for code, is_broken in zip(ALL_CODES, row) if is_broken]
+    for row, payer_id in zip(broken.itertuples(index=False), claims["payer_id"], strict=True):
+        codes = [code for code, is_broken in zip(ALL_CODES, row, strict=True) if is_broken]
         failed_codes.append(in_reporting_order(codes, payer_id, rulebook))
 
     claims["failed_codes"] = failed_codes

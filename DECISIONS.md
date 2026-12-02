@@ -357,3 +357,14 @@ I kept this log while building the project with Claude Code. Each entry records 
 - **Pages grouped by audience (my choice):**
   - *For agency billers:* Claims check.
   - *For Exchange4Health:* Rulebook and Validation, which agencies wouldn't see in a real product.
+
+### D23. Final audit: closing the remaining fail-open gaps (2026-12-02)
+
+- **Why:** I asked Claude for a last check of the whole project (correctness, code quality, docs) before hand-in.
+- **Bugs found and fixed (none changed any result on the real data):**
+  - A non-numeric value in units, amounts, visit times or authorization units crashed the loader instead of being reported. Now it's reported as a data problem: the claim becomes "can't check", the visit doesn't count as proof of care, and the authorization is set aside.
+  - A claim with a missing or invalid frequency code skipped the duplicate check. Now it's "can't check".
+  - The backtest and the Rulebook page's impact preview counted a "can't check" claim as "paid". That would quietly inflate accuracy. It now counts as a miss.
+  - The fix for duplicates picked the "earlier" claim by row position, which changes after a re-check round. It now uses submission date.
+- **Code quality:** a linter (ruff) passes; API errors keep their original cause for debugging.
+- **Evidence:** 121 tests pass; the backtest is still 98.07%; `predictions.csv` is unchanged.

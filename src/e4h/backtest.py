@@ -16,7 +16,9 @@ def score_history(results):
     """The history rows of engine results, with what happened vs what we predicted."""
     history = results[results["status"].notna()].copy()
     history["actual_code"] = history["denial_code"].fillna("paid")
-    history["predicted"] = history["predicted_code"].fillna("paid")
+    # A blank code means "paid" - unless the claim couldn't be checked at all,
+    # which must count as a miss, not as a prediction of "paid".
+    history["predicted"] = history["predicted_code"].fillna(history["predicted_status"])
     history["correct"] = history["actual_code"] == history["predicted"]
     return history
 

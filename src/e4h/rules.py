@@ -15,7 +15,7 @@ for rules the AI proposes.
 
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -114,8 +114,8 @@ class UnitMultiple(RuleBase):
 
 # pydantic picks the right class by looking at the "type" field.
 Rule = Annotated[
-    Union[VisitRequired, UnitsWithinVisitTime, AuthorizationRequired, FilingLimit,
-          RequiredModifier, NoDuplicates, DailyUnitMax, UnitMultiple],
+    VisitRequired | UnitsWithinVisitTime | AuthorizationRequired | FilingLimit
+    | RequiredModifier | NoDuplicates | DailyUnitMax | UnitMultiple,
     Field(discriminator="type"),
 ]
 

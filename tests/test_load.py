@@ -7,8 +7,8 @@ The second group checks facts about the real data pack that we verified by hand.
 import pandas as pd
 import pytest
 
-from e4h.load import (CleaningReport, clean_payer, clean_text, drop_duplicates,
-                      load_all, parse_dates)
+from e4h.load import (CleaningReport, clean_payer, clean_text, drop_duplicates, load_all,
+                      load_authorizations, load_evv, parse_dates, parse_numbers)
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +61,39 @@ def test_duplicate_rows_dropped_and_conflicting_ids_flagged():
     assert list(cleaned["claim_id"]) == ["A", "B"]
     assert report.changes["exact duplicate rows removed"] == 1
     assert "different contents" in report.problems[0]
+
+
+def test_unreadable_numbers_are_reported_not_a_crash():
+    report = CleaningReport("test")
+    units = parse_numbers(pd.Series(["4", " 12 ", "four", ""]), report, "units", whole=True)
+
+    assert list(units[:2]) == [4, 12]
+    assert units[2:].isna().all()
+    assert "2 unreadable numbers" in report.problems[0]
+
+
+def test_visit_with_unreadable_times_is_not_proof_of_care(tmp_path):
+    (tmp_path / "evv_visits.csv").write_text(
+        "visit_id,caregiver_id,patient_id,service_code,clock_in,clock_out,verification_status\n"
+        "V1,CG1,P1,T1005,2026-09-02 09:00,2026-09-02 10:00,verified\n"
+        "V2,CG1,P1,T1005,not a time,2026-09-03 10:00,verified\n"
+    )
+    visits, report = load_evv(tmp_path)
+
+    assert list(visits["is_verified"]) == [True, False]
+    assert "unreadable clock times" in report.problems[0]
+
+
+def test_unreadable_authorization_is_set_aside(tmp_path):
+    (tmp_path / "authorizations.csv").write_text(
+        "auth_id,patient_id,payer_id,service_code,start_date,end_date,units_authorized\n"
+        "A1,P1,PY01,T1005,2026-06-01,2026-08-31,100\n"
+        "A2,P1,PY01,T1005,2026-09-01,2026-11-30,lots\n"
+    )
+    auths, report = load_authorizations(tmp_path)
+
+    assert list(auths["auth_id"]) == ["A1"]
+    assert "set aside" in report.problems[-1]
 
 
 # ---------------------------------------------------------------------------

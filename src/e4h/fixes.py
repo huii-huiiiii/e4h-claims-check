@@ -117,9 +117,9 @@ def build_lookups(claims_to_fix, all_claims, auths, visits, rulebook):
         "required_modifier": required_modifiers(claims_to_fix, rulebook),
         "deadline": filing_deadlines(claims_to_fix, rulebook),
         "verified_visit_days": set(zip(verified["patient_id"], verified["service_code"],
-                                       verified["service_date"])),
+                                       verified["service_date"], strict=True)),
         "billed_days": set(zip(all_claims["patient_id"], all_claims["service_code"],
-                               all_claims["date_of_service"])),
+                               all_claims["date_of_service"], strict=True)),
         "visit_status": visits.set_index("visit_id")["verification_status"],
     }
 
@@ -139,18 +139,25 @@ def unbilled_visit_next_door(claim, lookups):
 
 
 def earlier_claim_for_same_service(claim, results):
-    """The most recent earlier claim for the same patient, service, day and payer."""
+    """The most recent earlier claim for the same patient, service, day and payer.
+
+    "Earlier" uses the engine's order: submission date, then claim ID. The results
+    table isn't kept in that order once patients have been re-checked, so sort here.
+    """
     same = results[
         (results["payer_id"] == claim["payer_id"])
         & (results["patient_id"] == claim["patient_id"])
         & (results["service_code"] == claim["service_code"])
         & (results["date_of_service"] == claim["date_of_service"])
-        & (results["submitted_date"] <= claim["submitted_date"])
-        & (results["claim_id"] != claim["claim_id"])
     ]
-    if len(same) == 0:
+    submitted_before = (
+        (same["submitted_date"] < claim["submitted_date"])
+        | ((same["submitted_date"] == claim["submitted_date"]) & (same["claim_id"] < claim["claim_id"]))
+    )
+    earlier = same[submitted_before].sort_values(["submitted_date", "claim_id"])
+    if len(earlier) == 0:
         return None
-    return same.iloc[-1]
+    return earlier.iloc[-1]
 
 
 def was_paid(claim):
@@ -273,7 +280,8 @@ def fix_units(claim, lookups, results):
     multiple = lookups["unit_multiple"][claim_id]
     if target % multiple != 0:
         target -= target % multiple
-        reasons.append(f"payer only accepts whole hours ({multiple}-unit blocks)")
+        blocks = "whole hours" if multiple == 4 else f"multiples of {multiple} units"
+        reasons.append(f"payer only accepts {blocks}")
 
     if "D06" in codes and not pd.isna(claim["day_units_left"]):
         day_left = max(int(claim["day_units_left"]), 0)

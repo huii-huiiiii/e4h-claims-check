@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from builders import REFERENCE, auth, claim, tables, visit
-from e4h.backtest import mistakes, run_backtest, summarise
+from e4h.backtest import mistakes, run_backtest, score_history, summarise
 from e4h.engine import combine_claims, run_engine
 from e4h.load import load_all
 
@@ -173,6 +173,10 @@ def test_unknown_payer_cannot_be_checked():
 @pytest.mark.parametrize("field, value, problem", [
     ("date_of_service", pd.NaT, "date"),
     ("units", 0, "Units"),
+    ("units", pd.NA, "Units"),
+    ("billed_amount", pd.NA, "amount"),
+    ("frequency_code", "3", "Frequency"),
+    ("frequency_code", pd.NA, "Frequency"),
     ("service_code", "X9999", "service code"),
 ])
 def test_unusable_claims_cannot_be_checked(field, value, problem):
@@ -189,6 +193,16 @@ def test_unchecked_claim_does_not_use_up_units():
     claims = [{**claim("C1", units=8), "service_code": "X9999"}, claim("C2", units=8, dos="2026-09-03")]
     visits = [visit(minutes=120), visit(date="2026-09-03", minutes=120)]
     assert run(claims, [auth(units=10)], visits)["C2"] == "paid"
+
+
+def test_backtest_counts_cant_check_as_a_miss():
+    # A paid past claim we couldn't check mustn't score as a correct "paid".
+    claims, auths, visits = tables([claim("C1", payer="PY99", status="paid")], [auth()], [visit()])
+    claims["denial_code"] = pd.NA
+    history = score_history(run_engine(claims, auths, visits, REFERENCE))
+
+    assert history["predicted"].tolist() == ["can't check"]
+    assert not history["correct"].any()
 
 
 def test_repeated_authorization_ids_are_refused():

@@ -81,7 +81,7 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt  # also installs this project as the e4h package
 streamlit run app/Home.py        # opens http://localhost:8501
-python -m pytest                 # 113 tests, about 30 s, no API key needed
+python -m pytest                 # 121 tests, about 40 s, no API key needed
 ```
 
 **An API key is only needed to read *new* documents.** Claude's answers for the five payer documents and the test document are saved in `outputs/ai_cache/`, so the app, tests and scripts all run offline. To read new ones:

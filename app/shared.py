@@ -122,7 +122,9 @@ def check_with(rulebook_json):
     claims = combine_claims(app.data.history, app.data.to_check)
     results = run_engine(claims, app.data.authorizations, app.data.evv, rulebook)
 
-    pending = results[results["status"].isna()].set_index("claim_id")["predicted_code"].fillna("paid")
+    pending = results[results["status"].isna()].set_index("claim_id")
+    # Blank code = paid, or "can't check" when the claim's data was too broken to check.
+    pending = pending["predicted_code"].fillna(pending["predicted_status"])
     past = score_history(results).set_index("claim_id")[["predicted", "actual_code"]]
     return pending, past
 
