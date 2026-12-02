@@ -1,0 +1,21 @@
+{
+  "payers": {
+    "PY01": {
+      "name": "Northwind Health Plan",
+      "spellings": ["PY01", "NORTHWIND HP", "NORTHWIND HEALTH PLAN"]
+    },
+    "PY02": {
+      "name": "Harbor Medicaid Plan",
+      "spellings": ["PY02", "HARBOR MEDICAID", "HARBOR MEDICAID PLAN"]
+    },
+    "PY03": {
+      "name": "Summit Care Partners",
+      "spellings": ["PY03", "SUMMIT CARE", "SUMMIT CARE PARTNERS"]
+    }
+  },
+  "service_codes": {
+    "T1019": "Personal care",
+    "T1005": "Respite care",
+    "S5125": "Attendant care"
+  }
+}

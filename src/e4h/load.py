@@ -10,32 +10,27 @@ Problems found in the raw exports:
   - service codes and modifiers have stray spaces / lower case ("T1019 ", " u2")
 """
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
+PROJECT_DIR = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_DIR / "data" / "raw"
 
-# Every spelling seen in the exports, mapped to the payer ID.
-# Keys are upper-case and trimmed, so lookups should do the same.
-PAYER_ALIASES = {
-    "PY01": "PY01",
-    "NORTHWIND HP": "PY01",
-    "NORTHWIND HEALTH PLAN": "PY01",
-    "PY02": "PY02",
-    "HARBOR MEDICAID": "PY02",
-    "HARBOR MEDICAID PLAN": "PY02",
-    "PY03": "PY03",
-    "SUMMIT CARE": "PY03",
-    "SUMMIT CARE PARTNERS": "PY03",
-}
+# Payer spellings and service codes are data, not code - a new spelling or a
+# new payer is an edit to config/reference_data.json.
+REFERENCE_DATA = json.loads((PROJECT_DIR / "config" / "reference_data.json").read_text())
 
-PAYER_NAMES = {
-    "PY01": "Northwind Health Plan",
-    "PY02": "Harbor Medicaid Plan",
-    "PY03": "Summit Care Partners",
-}
+PAYER_NAMES = {payer_id: info["name"] for payer_id, info in REFERENCE_DATA["payers"].items()}
+SERVICE_CODES = REFERENCE_DATA["service_codes"]
+
+# Every known spelling (upper-case, trimmed) -> payer ID.
+PAYER_ALIASES = {}
+for payer_id, info in REFERENCE_DATA["payers"].items():
+    for spelling in info["spellings"]:
+        PAYER_ALIASES[spelling.strip().upper()] = payer_id
 
 
 @dataclass

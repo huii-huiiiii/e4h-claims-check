@@ -153,6 +153,100 @@ Each entry records what was decided, why, the evidence, the alternatives and the
 
   Claude checked the data (patients never span agencies; caregivers always do) and separated the compute path from the read path.
 
+### D13. Duplicate rows vs duplicate claims (2026-12-02)
+
+- **Decision:** remove the 32 exact duplicate rows in `claims_history.csv` during cleaning, count them in the cleaning report, and keep real duplicate *claims* for the engine to flag as D05.
+- **Evidence they're export copies, not billing errors:**
+  - Same claim ID, and identical in every field including the outcome.
+  - 27 of the 32 were "paid" in both copies, which a payer would never do for a genuine duplicate. It would deny the second one as D05.
+  - Keeping them drops backtest accuracy from 98.07% to 97.23%: 27 paid claims are wrongly flagged D05, and 7 are wrongly flagged D02 because units are double-counted.
+- **Safeguard:** a claim ID repeating with *different* contents would be flagged as a problem for a human, not silently fixed. There are none in this data.
+- **Production:** report it to the owner of the export as a data bug.
+- **Origin:** **the user challenged whether these were real duplicate claims that should be flagged rather than removed.** Claude tested both readings against the data.
+
+### D14. Typos: formatting vs wrong values (2026-12-02)
+
+- **Formatting noise** (case and spaces in modifiers and codes, payer spellings) is cleaned in `load.py` and counted.
+  - **Evidence that payers don't deny it:** messy payer names had a 29.5% denial rate vs 28.7% overall; messy service codes 25.7%.
+  - Messy-but-correct Harbor modifiers were mostly paid, and every denial among them is explained by a real rule.
+- **Wrong-value typos are flagged by the engine and fixed in step 4 using lookups** against visit and authorization records:
+  - **Wrong authorization:** all 70 historical D08 denials quoted the right patient and service but the wrong period (previous or next quarter's authorization). Fix: swap in the authorization covering the date. There is exactly one, so it's batch-acceptable.
+  - **Wrong modifier:** set the required one. Batch-acceptable.
+  - **Units too high** (a typo or over-billing; indistinguishable): reduce to the billable units. Reviewed one by one.
+  - **Date off by one:** rare.
+    - 32 of 181 D01 denials had a verified visit on an adjacent day, but 27 of those visits were already billed by another claim.
+    - Only 5 are real candidates.
+    - Suggest "did you mean …?", with the biller required to confirm.
+- **Origin:** **the user asked whether typos in otherwise-valid claims are handled, or just cleaned away.**
+
+### D15. Fixes and re-check (2026-12-02)
+
+- **Decision:** `fixes.py` suggests a fix for every predicted denial among pending claims, re-checks the corrected claims through the engine, and sorts each pending claim into one category:
+  - Ready
+  - Quick fix (reference changes only)
+  - Needs review (units or date change)
+  - Send to coordinator
+  - Send to case manager
+  - Don't submit
+  - Lost
+
+  Every broken rule is fixed, not just the reported one.
+- **Rounds:** fix, then re-check, up to 3 rounds, because one fix can reveal the next (e.g. a swapped-in authorization has too few units). Only the patients whose claims changed are re-run: state is per patient (proven by the partition test), so nobody else can be affected.
+- **Latency reasoning (user asked whether this is the fastest achievable):**
+  - Expensive work runs once at start-up (about 1 s for the full work list).
+  - Accepting a single fix re-checks one patient (milliseconds).
+  - Opening an agency's list is a dictionary lookup.
+  - Compiled code or live in-memory state was rejected: no visible gain, and harder to read and defend.
+- **Results on the 546 pending claims:**
+
+  | Category | Claims |
+  |---|---|
+  | Ready | 376 |
+  | Quick fix | 15 |
+  | Needs review | 67 |
+  | Send to coordinator | 9 |
+  | Send to case manager | 3 |
+  | Don't submit | 42 |
+  | Lost | 34 |
+
+  - All 82 suggested fixes pass the re-check.
+  - $7.4k of $17.8k at risk is recovered (billed value of the corrected claims).
+- **Found while building:**
+  - **Knock-on effect:** fixing an earlier claim can use up units a later claim needed. C019010 was "fine" until C019627's authorization was corrected. Such claims now carry an explanatory note.
+  - **Wording:** a duplicate of a *pending* claim is described as "in this batch, expected to be paid", not "already paid".
+- **Guardrail:** fixes only change references (authorization, modifier, frequency code), reduce units, or suggest a date that needs confirming. They never add units or touch visit records. A test enforces "never adds units".
+
+### D16. Fail safe on bad data; known limits of the rule template (2026-12-02)
+
+- **Problem found by testing:**
+  - A claim with an unrecognised payer came out **"paid"** with no rules applied, so it **failed open**.
+  - Unreadable dates and unknown service codes were denied only by accident.
+  - Repeated authorization IDs silently duplicated claims in the engine's join.
+- **Decision:**
+  - A "stage 0" data check marks claims as **"can't check"**, with the reason, when:
+    - the payer is unknown or has no rules;
+    - the service code is unknown;
+    - a date is missing or unreadable;
+    - units are not positive.
+  - Such claims are never predicted, don't use up any units, and land in the work list's **"Can't check"** category.
+  - The engine refuses to run if authorization IDs repeat.
+  - Payer spellings and service codes moved from code to `config/reference_data.json`.
+  - No real claims are affected: 0 flagged, and the backtest is unchanged at 98.07%.
+- **Principle:** when the system can't check a claim, it must say so. A wrong "Ready" is the error a biller is most likely to trust.
+- **Template limits (rules that would need a new rule type or field):**
+  - effective by *submission* date;
+  - scoped to one agency (amendment 3 is really per-agency contract terms);
+  - scoped to one service, for most rule types;
+  - other rounding methods, holiday modifiers, weekly or monthly caps, a minimum visit length;
+  - new denial codes.
+
+  An unknown rule type fails validation when the rulebook loads, so it is rejected rather than ignored. Not extended speculatively.
+- **AI's role here (decided with the user):**
+  - The rule reader will return a `does_not_fit` list (verified quote plus why) for rules outside the template, shown as "needs an engineer" and never applied.
+  - No AI for bad *claim* data. Edge cases are where AI is least reliable and least verifiable, so "can't check" goes to a human.
+  - Possible future use: suggesting mappings for unrecognised payer spellings, for human confirmation.
+- **Origin:** **the user asked whether the code could handle new rule types and unexpected errors**, and challenged whether AI should handle edge cases. Claude tested malformed inputs and found the fail-open bug.
+
 ### D8. Process decisions (2026-12-01)
 
 - **User's choices:**

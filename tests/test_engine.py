@@ -8,73 +8,19 @@ one rule from the payer documents. The last few run on the real data.
 import pandas as pd
 import pytest
 
+from builders import REFERENCE, auth, claim, tables, visit
 from e4h.backtest import mistakes, run_backtest, summarise
 from e4h.engine import combine_claims, run_engine
 from e4h.load import load_all
-from e4h.rules import RULEBOOK_DIR, load_rulebook
-
-REFERENCE = load_rulebook(RULEBOOK_DIR / "reference.json")
-
-
-# ---------------------------------------------------------------------------
-# Builders for tiny test cases
-# ---------------------------------------------------------------------------
-
-def claim(claim_id, payer="PY01", patient="P1", service="T1005", dos="2026-09-02",
-          days_to_submit=5, units=4, auth="A1", modifier=None, frequency="1"):
-    date_of_service = pd.Timestamp(dos)
-    return {
-        "claim_id": claim_id,
-        "payer_id": payer,
-        "patient_id": patient,
-        "service_code": service,
-        "date_of_service": date_of_service,
-        "submitted_date": date_of_service + pd.Timedelta(days=days_to_submit),
-        "units": units,
-        "auth_id": auth,
-        "modifier": modifier,
-        "frequency_code": frequency,
-        "status": pd.NA,   # not adjudicated yet, so the engine predicts it
-    }
-
-
-def auth(auth_id="A1", payer="PY01", patient="P1", service="T1005",
-         start="2026-06-01", end="2026-11-30", units=400):
-    return {
-        "auth_id": auth_id,
-        "payer_id": payer,
-        "patient_id": patient,
-        "service_code": service,
-        "start_date": pd.Timestamp(start),
-        "end_date": pd.Timestamp(end),
-        "units_authorized": units,
-    }
-
-
-def visit(patient="P1", service="T1005", date="2026-09-02", minutes=60, verified=True):
-    return {
-        "visit_id": f"V-{patient}-{service}-{date}",
-        "patient_id": patient,
-        "service_code": service,
-        "service_date": pd.Timestamp(date),
-        "minutes": minutes,
-        "is_verified": verified,
-    }
-
-
-def table(rows, example):
-    # An empty list still needs the right columns, or the engine can't find them.
-    return pd.DataFrame(rows, columns=list(example.keys()))
 
 
 def run(claims, auths, visits):
-    """Run the engine and return {claim_id: predicted code, or 'paid'}."""
-    claims = table(claims, claim("x"))
-    auths = table(auths, auth())
-    visits = table(visits, visit())
+    """Run the engine and return {claim_id: code, "paid", or "can't check"}."""
+    claims, auths, visits = tables(claims, auths, visits)
+    results = run_engine(claims, auths, visits, REFERENCE).set_index("claim_id")
 
-    results = run_engine(claims, auths, visits, REFERENCE)
-    predictions = results.set_index("claim_id")["predicted_code"].fillna("paid")
+    # A blank code means paid - unless the claim couldn't be checked at all.
+    predictions = results["predicted_code"].fillna(results["predicted_status"])
     return predictions.to_dict()
 
 
@@ -91,7 +37,7 @@ def test_no_visit_is_D01():
 
 
 def test_unverified_visit_does_not_count():
-    assert run([claim("C1")], [auth()], [visit(verified=False)]) == {"C1": "D01"}
+    assert run([claim("C1")], [auth()], [visit(status="manual_edit_pending")]) == {"C1": "D01"}
 
 
 def test_northwind_eight_minute_rule():
@@ -209,6 +155,46 @@ def test_reporting_order_differs_by_payer():
     summit = claim("SU", payer="PY03", units=8, auth=None, patient="P2")
     visits = [visit(minutes=60), visit(minutes=60, patient="P2")]
     assert run([northwind, summit], [], visits) == {"NW": "D09", "SU": "D07"}
+
+
+# ---------------------------------------------------------------------------
+# Bad data - must never come out as "paid"
+# ---------------------------------------------------------------------------
+
+def test_unknown_payer_cannot_be_checked():
+    # Before the data check this came out "paid" with no rules applied at all.
+    claims, auths, visits = tables([claim("C1", payer="PY99")], [auth()], [visit()])
+    result = run_engine(claims, auths, visits, REFERENCE).set_index("claim_id").loc["C1"]
+
+    assert result["predicted_status"] == "can't check"
+    assert "Payer" in result["data_problem"]
+
+
+@pytest.mark.parametrize("field, value, problem", [
+    ("date_of_service", pd.NaT, "date"),
+    ("units", 0, "Units"),
+    ("service_code", "X9999", "service code"),
+])
+def test_unusable_claims_cannot_be_checked(field, value, problem):
+    bad = {**claim("C1"), field: value}
+    claims, auths, visits = tables([bad], [auth()], [visit()])
+    result = run_engine(claims, auths, visits, REFERENCE).set_index("claim_id").loc["C1"]
+
+    assert result["predicted_status"] == "can't check"
+    assert problem in result["data_problem"]
+
+
+def test_unchecked_claim_does_not_use_up_units():
+    # C1 can't be checked, so it mustn't count against the authorization.
+    claims = [{**claim("C1", units=8), "service_code": "X9999"}, claim("C2", units=8, dos="2026-09-03")]
+    visits = [visit(minutes=120), visit(date="2026-09-03", minutes=120)]
+    assert run(claims, [auth(units=10)], visits)["C2"] == "paid"
+
+
+def test_repeated_authorization_ids_are_refused():
+    claims, auths, visits = tables([claim("C1")], [auth("A1"), auth("A1", patient="P2")], [visit()])
+    with pytest.raises(ValueError, match="unique"):
+        run_engine(claims, auths, visits, REFERENCE)
 
 
 # ---------------------------------------------------------------------------

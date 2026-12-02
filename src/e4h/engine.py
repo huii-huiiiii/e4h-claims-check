@@ -21,7 +21,13 @@ from collections import defaultdict
 
 import pandas as pd
 
+from e4h.load import SERVICE_CODES
+
 ALL_CODES = ["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10"]
+
+# For claims we can't check properly. Never "paid" - a wrong "ready to submit"
+# is the error a biller is most likely to trust.
+CANT_CHECK = "can't check"
 
 
 # ---------------------------------------------------------------------------
@@ -37,6 +43,30 @@ def combine_claims(history, to_check):
     pending = to_check.copy()
     pending["status"] = pd.NA
     return pd.concat([history, pending], ignore_index=True)
+
+
+def find_data_problems(claims, rulebook):
+    """Why each claim can't be checked (blank if it can).
+
+    Without these fields the rules can't be applied properly, and comparisons
+    against blanks quietly come out False - which can look like a pass.
+    """
+    payers_with_rules = {rule.payer_id for rule in rulebook.rules}
+    problems = pd.Series(pd.NA, index=claims.index, dtype="str")
+
+    # Checked in reverse order of importance, so the most basic problem is the one shown.
+    units_ok = pd.to_numeric(claims["units"], errors="coerce") > 0
+    problems[~units_ok] = "Units must be a positive number."
+
+    problems[~claims["service_code"].isin(list(SERVICE_CODES))] = "Unknown service code."
+
+    missing_date = claims["date_of_service"].isna() | claims["submitted_date"].isna()
+    problems[missing_date] = "Date of service or submitted date is missing or unreadable."
+
+    unknown_payer = ~claims["payer_id"].isin(list(payers_with_rules))
+    problems[unknown_payer] = "Payer not recognised, or the rulebook has no rules for it."
+
+    return problems
 
 
 def add_visit_minutes(claims, visits):
@@ -138,7 +168,8 @@ def check_filing_limit(claims, rule):
     return {"D03": days_taken > rule.days}
 
 
-def check_required_modifier(claims, rule):
+def modifier_rule_covers(claims, rule):
+    """True for claims of the rule's service, on the days it covers (weekdays/weekends/all)."""
     is_weekend = claims["date_of_service"].dt.day_of_week >= 5   # Mon=0 ... Sun=6
     if rule.days == "weekends":
         right_day = is_weekend
@@ -147,7 +178,11 @@ def check_required_modifier(claims, rule):
     else:
         right_day = pd.Series(True, index=claims.index)
 
-    covered = (claims["service_code"] == rule.service_code) & right_day
+    return (claims["service_code"] == rule.service_code) & right_day
+
+
+def check_required_modifier(claims, rule):
+    covered = modifier_rule_covers(claims, rule)
     wrong_modifier = claims["modifier"].fillna("") != rule.modifier
     return {"D04": covered & wrong_modifier}
 
@@ -300,9 +335,35 @@ def run_engine(claims, auths, visits, rulebook):
     Added columns:
       failed_codes     every rule the claim breaks, most important first
       predicted_code   the code we expect the payer to report (blank if paid)
-      predicted_status "paid" or "denied"
+      predicted_status "paid", "denied", or "can't check"
+      data_problem     why a claim couldn't be checked (blank otherwise)
       verified_minutes, unverified_visit_id, auth_units_left, day_units_left
     """
+    # A repeated authorization ID would silently duplicate claims in the join
+    # below, so refuse to run rather than give doubled answers.
+    repeated = auths.loc[auths["auth_id"].duplicated(), "auth_id"]
+    if len(repeated) > 0:
+        raise ValueError(f"Authorization IDs must be unique, but these repeat: {sorted(set(repeated))}")
+
+    problems = find_data_problems(claims, rulebook)
+    unchecked = claims[problems.notna()].copy()
+    claims = claims[problems.isna()]
+
+    results = check_claims(claims, auths, visits, rulebook)
+    if len(unchecked) == 0:
+        return results
+
+    # Unchecked claims sit outside the rules entirely - they don't use up any
+    # units, and they come back marked so they can't be mistaken for "paid".
+    unchecked["data_problem"] = problems[problems.notna()]
+    unchecked["failed_codes"] = [[] for _ in range(len(unchecked))]
+    unchecked["predicted_code"] = pd.NA
+    unchecked["predicted_status"] = CANT_CHECK
+    return pd.concat([results, unchecked], ignore_index=True)
+
+
+def check_claims(claims, auths, visits, rulebook):
+    """Run both stages on claims whose data is usable."""
     claims = claims.sort_values(["submitted_date", "claim_id"]).reset_index(drop=True)
     claims = add_visit_minutes(claims, visits)
     claims = add_auth_details(claims, auths)
@@ -324,4 +385,5 @@ def run_engine(claims, auths, visits, rulebook):
     first_codes = [codes[0] if codes else None for codes in failed_codes]
     claims["predicted_code"] = pd.Series(first_codes, index=claims.index, dtype="str")
     claims["predicted_status"] = ["denied" if codes else "paid" for codes in failed_codes]
+    claims["data_problem"] = pd.Series(pd.NA, index=claims.index, dtype="str")
     return claims

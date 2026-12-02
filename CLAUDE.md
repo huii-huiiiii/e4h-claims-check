@@ -13,6 +13,7 @@ The approved design is recorded in `DECISIONS.md`.
   - `rules.py`: the rule template (pydantic) and the quote check
   - `engine.py`, `fixes.py`, `backtest.py`
   - `ai/`: LLM client, rule reader
+- `config/reference_data.json`: payer spellings and names, and known service codes (data, not code).
 - `rulebooks/`: rulebooks as data.
   - `reference.json` is the hand-checked reference rulebook. Claude drafted it from the payer documents; the user reviews it. The AI rule reader is scored against it.
 - `app/`: Streamlit UI.
