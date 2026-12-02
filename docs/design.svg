@@ -1,0 +1,146 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1270 680" width="1270" height="680" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <title>Claims check for Exchange4Health: design sketch</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#666666"/>
+    </marker>
+    <style>
+      .box  { rx: 10; stroke-width: 2; }
+      .swatch { rx: 5; stroke-width: 2; }
+      .data { fill: #efefef; stroke: #c2c2c2; }
+      .code { fill: #cce3fd; stroke: #257de0; }
+      .ai   { fill: #e6e0fb; stroke: #6a4ce2; }
+      .human{ fill: #fde3d6; stroke: #f47230; }
+      .head { font-size: 14px; font-weight: 700; fill: #191919; }
+      .line { font-size: 12.5px; fill: #191919; }
+      .lane { font-size: 13px; font-weight: 700; fill: #666666; letter-spacing: 0.02em; }
+      .note { font-size: 13px; fill: #666666; }
+      .flow { stroke: #666666; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1270" height="680" fill="#ffffff"/>
+  <text x="20" y="34" font-size="20" font-weight="700" fill="#191919">Claims check for Exchange4Health</text>
+  <text x="20" y="56" class="note">Code checks every claim; AI keeps the rulebook up to date; people approve anything that changes money or rules.</text>
+
+  <!-- Lanes -->
+  <rect x="10" y="74" width="1250" height="160" rx="12" fill="#f9f9f9"/>
+  <text x="22" y="94" class="lane">CLAIMS CHECK · FOR AGENCY BILLERS</text>
+  <rect x="10" y="404" width="1250" height="160" rx="12" fill="#f9f9f9"/>
+  <text x="22" y="424" class="lane">RULEBOOK · FOR EXCHANGE4HEALTH'S RULES TEAM</text>
+
+  <!-- Row 1: the claims flow -->
+  <rect class="box data" x="20" y="110" width="150" height="100"/>
+  <text x="95" y="140" text-anchor="middle" class="head">Claims, visits,</text>
+  <text x="95" y="158" text-anchor="middle" class="head">authorizations</text>
+  <text x="95" y="180" text-anchor="middle" class="line">3,830 past + 546</text>
+  <text x="95" y="196" text-anchor="middle" class="line">pending claims</text>
+
+  <rect class="box code" x="200" y="110" width="150" height="100"/>
+  <text x="275" y="140" text-anchor="middle" class="head">Clean exports</text>
+  <text x="275" y="162" text-anchor="middle" class="line">duplicates, payer</text>
+  <text x="275" y="178" text-anchor="middle" class="line">names, date formats;</text>
+  <text x="275" y="194" text-anchor="middle" class="line">bad data = can't check</text>
+
+  <rect class="box code" x="380" y="110" width="150" height="100"/>
+  <text x="455" y="140" text-anchor="middle" class="head">Rules engine</text>
+  <text x="455" y="162" text-anchor="middle" class="line">column checks, then</text>
+  <text x="455" y="178" text-anchor="middle" class="line">one pass in order:</text>
+  <text x="455" y="194" text-anchor="middle" class="line">balances, caps, dupes</text>
+
+  <rect class="box code" x="560" y="110" width="150" height="100"/>
+  <text x="635" y="140" text-anchor="middle" class="head">Fix planner</text>
+  <text x="635" y="162" text-anchor="middle" class="line">one step per problem;</text>
+  <text x="635" y="178" text-anchor="middle" class="line">every fix re-checked</text>
+  <text x="635" y="194" text-anchor="middle" class="line">for that patient</text>
+
+  <rect class="box code" x="740" y="110" width="150" height="100"/>
+  <text x="815" y="140" text-anchor="middle" class="head">Work list</text>
+  <text x="815" y="162" text-anchor="middle" class="line">Ready · Fix ·</text>
+  <text x="815" y="178" text-anchor="middle" class="line">Hand off ·</text>
+  <text x="815" y="194" text-anchor="middle" class="line">Don't submit</text>
+
+  <rect class="box human" x="920" y="110" width="150" height="100"/>
+  <text x="995" y="140" text-anchor="middle" class="head">Biller accepts</text>
+  <text x="995" y="162" text-anchor="middle" class="line">fixes; unit or date</text>
+  <text x="995" y="178" text-anchor="middle" class="line">changes need an</text>
+  <text x="995" y="194" text-anchor="middle" class="line">explicit tick</text>
+
+  <rect class="box data" x="1100" y="110" width="150" height="100"/>
+  <text x="1175" y="150" text-anchor="middle" class="head">Ready-to-submit</text>
+  <text x="1175" y="170" text-anchor="middle" class="head">batch</text>
+
+  <path class="flow" d="M 170 160 H 196"/>
+  <path class="flow" d="M 350 160 H 376"/>
+  <path class="flow" d="M 530 160 H 556"/>
+  <path class="flow" d="M 710 160 H 736"/>
+  <path class="flow" d="M 890 160 H 916"/>
+  <path class="flow" d="M 1070 160 H 1096"/>
+
+  <!-- Middle: the rulebook and the backtest -->
+  <rect class="box data" x="380" y="270" width="150" height="100"/>
+  <text x="455" y="300" text-anchor="middle" class="head">Rulebook</text>
+  <text x="455" y="322" text-anchor="middle" class="line">rule type + values</text>
+  <text x="455" y="338" text-anchor="middle" class="line">+ exact quote,</text>
+  <text x="455" y="354" text-anchor="middle" class="line">versioned</text>
+  <path class="flow" d="M 455 270 V 214"/>
+
+  <rect class="box code" x="560" y="270" width="150" height="100"/>
+  <text x="635" y="300" text-anchor="middle" class="head">Backtest</text>
+  <text x="635" y="322" text-anchor="middle" class="line">against 3,830 past</text>
+  <text x="635" y="338" text-anchor="middle" class="line">outcomes →</text>
+  <text x="635" y="354" text-anchor="middle" class="line">Validation page</text>
+  <path class="flow" d="M 515 210 L 585 266"/>
+
+  <!-- Row 2: the rule-change flow -->
+  <rect class="box data" x="20" y="440" width="150" height="100"/>
+  <text x="95" y="482" text-anchor="middle" class="head">Payer manuals</text>
+  <text x="95" y="502" text-anchor="middle" class="head">and bulletins</text>
+
+  <rect class="box ai" x="200" y="440" width="150" height="100"/>
+  <text x="275" y="470" text-anchor="middle" class="head">AI rule reader</text>
+  <text x="275" y="492" text-anchor="middle" class="line">Claude Sonnet 5.5</text>
+  <text x="275" y="508" text-anchor="middle" class="line">fills a fixed form;</text>
+  <text x="275" y="524" text-anchor="middle" class="line">once per document</text>
+
+  <rect class="box code" x="380" y="440" width="150" height="100"/>
+  <text x="455" y="470" text-anchor="middle" class="head">Automatic checks</text>
+  <text x="455" y="492" text-anchor="middle" class="line">template · quote word</text>
+  <text x="455" y="508" text-anchor="middle" class="line">for word · numbers ·</text>
+  <text x="455" y="524" text-anchor="middle" class="line">dates · tampering</text>
+
+  <rect class="box code" x="560" y="440" width="150" height="100"/>
+  <text x="635" y="470" text-anchor="middle" class="head">Impact preview</text>
+  <text x="635" y="492" text-anchor="middle" class="line">pending claims that</text>
+  <text x="635" y="508" text-anchor="middle" class="line">change; past outcomes</text>
+  <text x="635" y="524" text-anchor="middle" class="line">if any exist</text>
+
+  <rect class="box human" x="740" y="440" width="150" height="100"/>
+  <text x="815" y="482" text-anchor="middle" class="head">Rules team</text>
+  <text x="815" y="502" text-anchor="middle" class="head">approves</text>
+
+  <path class="flow" d="M 170 490 H 196"/>
+  <path class="flow" d="M 350 490 H 376"/>
+  <path class="flow" d="M 530 490 H 556"/>
+  <path class="flow" d="M 710 490 H 736"/>
+  <path class="flow" d="M 815 440 V 390 H 470 V 374"/>
+
+  <!-- Side notes -->
+  <text x="930" y="468" class="note">Text aimed at the AI is flagged by</text>
+  <text x="930" y="486" class="note">Claude and by a phrase scan, and</text>
+  <text x="930" y="504" class="note">approval is blocked until checked.</text>
+  <text x="930" y="300" class="note">Rule logic is tested code;</text>
+  <text x="930" y="318" class="note">payer-specific values are data.</text>
+  <text x="930" y="336" class="note">A new bulletin is a data change.</text>
+
+  <!-- Legend -->
+  <rect class="swatch code" x="20" y="600" width="22" height="22"/>
+  <text x="50" y="616" class="line">Rule-based code</text>
+  <rect class="swatch ai" x="200" y="600" width="22" height="22"/>
+  <text x="230" y="616" class="line">AI (Claude)</text>
+  <rect class="swatch human" x="350" y="600" width="22" height="22"/>
+  <text x="380" y="616" class="line">Human decision</text>
+  <rect class="swatch data" x="520" y="600" width="22" height="22"/>
+  <text x="550" y="616" class="line">Data</text>
+  <text x="20" y="656" class="note">98.07% of past outcomes matched · 18 of 19 document rules extracted exactly by the AI · about 1 cent per document · about 25 µs per claim</text>
+</svg>

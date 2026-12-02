@@ -24,6 +24,8 @@ The approved design is recorded in `DECISIONS.md`.
 - `tests/`: pytest.
 - `scripts/benchmark.py`: scale benchmark (1×, 10× and 100× copies of the data).
 - `scripts/evaluate_reader.py`: scores the AI rule reader against the reference rulebook, the backtest, and a prompt-injection test.
+- `scripts/make_predictions.py`: writes `outputs/predictions.csv` (the hand-in file). A test fails if the saved file is out of date.
+- `docs/design.md`: the design sketch (Mermaid diagram plus what is AI, rules or human).
 - `outputs/ai_cache/`: cached Claude answers. Committed, so the demo runs without a key.
 - `outputs/`: generated files (e.g. `predictions.csv`).
 

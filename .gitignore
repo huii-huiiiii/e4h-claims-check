@@ -21,3 +21,6 @@ outputs/ai_usage.csv
 
 # Created by pip install -e .
 *.egg-info/
+
+# Personal interview-prep notes
+LEARNING.md
