@@ -102,7 +102,8 @@ class NoDuplicates(RuleBase):
 class DailyUnitMax(RuleBase):
     """D06 - paid units per patient per day, across all services combined."""
     type: Literal["daily_unit_max"]
-    max_units: int = Field(gt=0)
+    # A day holds at most 96 fifteen-minute units, so a bigger cap can't be real.
+    max_units: int = Field(gt=0, le=96)
 
 
 class UnitMultiple(RuleBase):
@@ -135,6 +136,48 @@ class Rulebook(BaseModel):
 
 def load_rulebook(path):
     return Rulebook.model_validate_json(Path(path).read_text(encoding="utf-8"))
+
+
+def rules_behind(rulebook, code, payer_id, service_date):
+    """The rules that produce this denial code for this payer on this date of service."""
+    rule_types = [rule_type for rule_type, codes in DENIAL_CODES.items() if code in codes]
+    day = service_date.date() if hasattr(service_date, "date") else service_date
+    return [
+        rule for rule in rulebook.rules
+        if rule.type in rule_types and rule.payer_id == payer_id and rule.applies_on(day)
+    ]
+
+
+def describe_rule(rule):
+    """One line of plain English for a rule, for screens and reports."""
+    if rule.type == "visit_required":
+        text = "Needs a verified visit for the patient, service and day"
+    elif rule.type == "units_within_visit_time":
+        rounding = "8-minute rule" if rule.rounding == "eight_minute_rule" else "whole 15-minute units only"
+        text = f"Units can't exceed verified visit time ({rounding})"
+    elif rule.type == "authorization_required":
+        text = "Needs a valid authorization with enough units left"
+    elif rule.type == "filing_limit":
+        text = f"Must be submitted within {rule.days} days of the date of service"
+    elif rule.type == "required_modifier":
+        days = "" if rule.days == "all" else f" on {rule.days}"
+        text = f"{rule.service_code} needs modifier {rule.modifier}{days}"
+    elif rule.type == "no_duplicates":
+        text = "No new claim for a service and day already billed"
+    elif rule.type == "daily_unit_max":
+        text = f"At most {rule.max_units} paid units per patient per day, all services"
+    elif rule.type == "unit_multiple":
+        text = f"Units must be a multiple of {rule.multiple}"
+    else:
+        text = rule.type
+
+    if rule.from_date and rule.until_date:
+        text += f" (dates of service {rule.from_date} to {rule.until_date})"
+    elif rule.from_date:
+        text += f" (from {rule.from_date})"
+    elif rule.until_date:
+        text += f" (until {rule.until_date})"
+    return text
 
 
 def squash_spaces(text):

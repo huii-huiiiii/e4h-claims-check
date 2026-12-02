@@ -15,3 +15,9 @@ Resonance - graduate preparation data/
 
 # Personal working notes (not part of the submission unless chosen)
 Project_briefing.md
+
+# Local record of API spend
+outputs/ai_usage.csv
+
+# Created by pip install -e .
+*.egg-info/

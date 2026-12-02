@@ -230,6 +230,16 @@ def load_evv(data_dir=DATA_DIR):
     return visits, report
 
 
+def load_denial_codes(data_dir=DATA_DIR):
+    """{code: meaning}, read from the table in denial_codes.md."""
+    meanings = {}
+    for line in (data_dir / "denial_codes.md").read_text(encoding="utf-8").splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 2 and cells[0].startswith("D") and cells[0][1:].isdigit():
+            meanings[cells[0]] = cells[1]
+    return meanings
+
+
 def load_all(data_dir=DATA_DIR):
     history, history_report = load_claims("claims_history.csv", has_outcome=True, data_dir=data_dir)
     to_check, to_check_report = load_claims("claims_to_check.csv", has_outcome=False, data_dir=data_dir)

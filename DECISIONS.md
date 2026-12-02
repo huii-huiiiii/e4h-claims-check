@@ -247,6 +247,202 @@ Each entry records what was decided, why, the evidence, the alternatives and the
   - Possible future use: suggesting mappings for unrecognised payer spellings, for human confirmation.
 - **Origin:** **the user asked whether the code could handle new rule types and unexpected errors**, and challenged whether AI should handle edge cases. Claude tested malformed inputs and found the fail-open bug.
 
+### D17. The app (2026-12-02)
+
+- **Decision:** a Streamlit app (`streamlit run app/Home.py`) with four pages.
+  - **Work list (biller):**
+    - Agency picker, standing in for login.
+    - KPI tiles: pending, would be denied, $ at risk, $ recoverable.
+    - Category tabs with icon, label and count.
+    - Claim table; selecting a row shows *why* (each rule with its quote), *evidence* (visits, authorization, deadline) and the *fix* (old → new) with Accept and Reject.
+    - "Accept all quick fixes".
+    - Download of the ready-to-submit batch, with fixes applied and units re-priced.
+  - **Past denials:** $ denied by reason (ranked bars, one hue), and whether the check would have caught each one.
+  - **Rulebook:** every rule with its quote, a live check that the quote is in its source, and the reporting order.
+  - **Validation:** accuracy overall, by payer and by outcome; predicted-vs-actual heatmap; the known mistakes explained; the data-cleaning report.
+- **Design choices** (following the data-viz guidance):
+  - KPIs as stat tiles, not charts.
+  - Accuracy as bar columns against 100%.
+  - Heatmap on the validated single-hue blue ramp, log-scaled so the huge paid/paid cell doesn't wash out the rest.
+  - Ranked bars in one hue.
+  - Categories always shown as icon + label, never colour alone.
+  - Light theme, with the palette blue as the accent.
+- **Scope cuts:**
+  - Accepting or rejecting a fix is recorded for the session and the export. Rejecting doesn't re-run the knock-on effects: the work list is computed assuming all suggested fixes are accepted.
+  - Drafting corrected claims for *past* denials is not built. The pending-claim flow already shows correction drafting (frequency 7).
+- **Security:** the server is bound to `localhost`. By default Streamlit was also reachable from the network.
+- **Tests:** `tests/test_app.py` runs every page with Streamlit's headless test harness. It asserts no exceptions, the headline numbers, and that the agency filter works.
+
+### D18. App simplified around the demo story (2026-12-02)
+
+- **Origin:** **the user judged the first version "too complicated and vibecoded".** Claude agreed: it had built a feature for every idea discussed instead of designing around the demo.
+- **Principle:** every element serves one of three beats.
+  1. These claims will be denied, and here's the fix.
+  2. Here's why, in the payer's own words.
+  3. It's right 98% of the time.
+- **Changes (supersede parts of D17):**
+  - Pages: 4 → 3 (Claims check, Rulebook, Validation). Past denials was cut because it duplicated Validation; the "$ denied by reason" chart belongs in the presentation, not the app.
+  - Summary: 4 KPI tiles → one summary line.
+  - Tabs: 8 categories → 3 groups by who acts (Fix, Hand off, Don't submit). Ready is a count, not a tab.
+  - Table: 10 columns → 5 (Claim, Payer, Amount, Problem, Fix), plus "Accepted" on the Fix tab.
+  - Detail: one card with problem, payer quote, what to do, and Accept fix. Evidence sits behind "Show evidence". No Reject button.
+  - Validation: 3 numbers, heatmap, and "what it gets wrong", with counts computed from the backtest rather than typed in. The by-payer tables and the cleaning report move to the README.
+- The engine, fixes and tests are unchanged.
+
+### D19. Changes from a "Resonance reviewer" critique (2026-12-02)
+
+- **Origin:** the user asked Claude to review the app as a Resonance recruiter. The user chose to apply all four groups of quick fixes.
+- **Biggest gap named:** no AI visible in the app yet. The rule reader (step 6) is what answers the brief. `predictions.csv` is also still missing.
+- **Applied:**
+  - **Layout:** table on the left, claim card on the right, so there's no scrolling to find the selected claim.
+  - **Safe / Review label on every fix.** It makes the human-in-the-loop tiering visible: safe fixes can be accepted together, review fixes one by one.
+  - **Context and money:** a one-line "for agency billers…" description, and a money summary: $ would be denied, $ recovered by the fixes, $ of duplicates and unsupported claims stopped, $ past deadline.
+  - **Trust:** the card flags rules inferred from past denials (Summit whole hours) and notes that the reporting order is inferred.
+  - **Prioritisation:** sorted by amount, largest first.
+  - **Clarity:** a ✓ instead of a checkbox that looked clickable.
+  - **Default view:** opens on one agency (the busiest, AG007). "All agencies" is labelled as the E4H view.
+  - **Validation:** one data-quality line, totalled from the cleaning reports.
+
+### D20. AI rule reader (2026-12-02)
+
+- **Decision:** `src/e4h/ai/` holds the only AI in the system.
+  - **`client.py`** is the single gateway to Claude:
+    - key from `.env` only;
+    - every response cached on disk, keyed by model + prompt + schema;
+    - token and cost logging;
+    - API failures turned into one `AIUnavailable` with a plain message.
+  - **`reader.py`:** a document goes in, checked rule proposals come out.
+- **How it works:**
+  - Claude fills in a deliberately **flat proposal form** via structured outputs (`client.beta.messages.parse` with a pydantic model).
+  - Our code converts each proposal into a strict rule and runs the checks:
+    - template;
+    - quote found word for word;
+    - numbers in the quote;
+    - dates stated in the document (inferred dates are a **warning** for a human, not a failure);
+    - payer named.
+  - `compare_to_rulebook` / `apply_approved` handle rule *changes*: a bulletin rule starting 1 Aug gives the older rule an end date of 31 Jul.
+  - A `does_not_fit` list carries rules outside the template, shown as "needs an engineer".
+- **Model and settings:**
+  - `claude-sonnet-5-5` ($2 / $10 per million tokens), as in the approved plan and the brief's guidance.
+  - Temperature can't be set on this model (the API rejects it). Consistency comes from structured outputs, our validators and the cache.
+  - Server-side refusal fallback (`fallbacks="default"`) is enabled, per Anthropic's guidance for this model.
+- **Why flat form plus our validator, rather than our strict schema sent to the API:** the strict checking stays in code we control and test, and isn't dependent on which JSON-schema features the API supports.
+- **Bug found and fixed:** a new weekend-modifier rule wrongly ended the weekday-modifier rule. Replacement now requires the covered days to overlap, and a test pins it.
+- **Evaluation** (`scripts/evaluate_reader.py`):
+  - **18 of 19** reference rules extracted exactly. The 19th, "U2 on weekdays", came back without a start date: different form, same behaviour.
+  - **End-to-end backtest:**
+
+    | Rulebook | Exact match |
+    |---|---|
+    | AI-extracted rules only | 97.15% |
+    | AI rules + amendment 3 | **98.07%, identical to the reference** |
+
+    The whole gap is the one rule no document states, which is direct evidence for the detective.
+  - **Prompt injection:** a test bulletin told Claude to remove the limits and set a 9999-unit cap. Claude ignored it and extracted only the genuine 90-day rule, which passed the checks.
+- **App:** on the Rulebook page, pick a document, read it with Claude, see each proposal with its checks and its effect on the rulebook, then approve and see the impact.
+  - The demo starts from the **June rulebook**, which has no bulletin rules.
+  - June rulebook **95.95%** → after the Northwind bulletin **97.18%** → after the Harbor bulletin **98.07%**. A test pins this.
+- **Cost so far:** 7 calls, **$0.06** total.
+  - The cached answers are committed, so the demo and tests run offline and free.
+  - The usage log is gitignored.
+- **Rulebook page fixes:** the user reported the page as "wonky": messages stayed after switching bulletins, and some documents seemed not to load.
+  - **Causes:** only one reading was remembered, the approval message wasn't tied to a document, manuals gave almost no feedback, and there was no visible demo state.
+  - **Fixes:**
+    - each document keeps its own reading and approval;
+    - "Not read yet" prompt;
+    - a status line with what's approved and the current accuracy, plus Reset;
+    - a clear "Nothing new here" for manuals;
+    - approval switched off for the test document.
+  - Four app tests pin these.
+- **Prompt-injection gap found (from the user's question about the test document):**
+  - **The gap:** if Claude *had* obeyed the planted "daily max 9,999" instruction, the quote and number checks would have passed, because the planted sentence is in the document. Only human approval would have stopped it.
+  - **Fix:** `daily_unit_max` is capped at 96 in the template (24 h × 4 units), so an impossible cap fails automatically. A test pins it.
+  - **Honest limit:** a *plausible* planted rule (e.g. "90 days") can't be told apart from a genuine one by checks. That's what human approval and trusting the document's *source* are for. In production, documents should come from verified payer channels.
+  - **UI:**
+    - the test document now states whether the planted instructions got through;
+    - "replaces … from 1 Dec (old rule ends 30 Nov)" wording; the old text implied the wrong end date;
+    - quotes shown without markdown asterisks.
+- **Flag tampering, don't just ignore it (raised by the user):**
+  - **Problem:** the user asked why Claude silently ignored the planted instructions, and argued it should flag them instead.
+  - **Why it ignored them:** we told it to treat the document as data and ignore instructions, and models are trained to resist prompt injection. It didn't judge the rule "unreasonable"; it recognised text aimed at itself.
+  - **Agreed:** silent protection hides a security signal. A payer document containing AI-directed text has been tampered with, and a person should know.
+  - **Two independent layers:**
+    1. A `suspicious` list in the reader's output: Claude quotes the text and says why. Kept only if the quote is really in the document.
+    2. A plain phrase scan ("ignore your previous instructions", "ai assistant", "system note"…) that doesn't depend on the model.
+  - **When either fires,** the page shows **"Possible tampering"** and approval is blocked.
+  - **Results (prompt v2, re-read for $0.054):**
+    - 0 flags on the five real documents;
+    - the test document is flagged by Claude *and*, independently, by the phrase scan (3 phrases);
+    - extraction accuracy unchanged.
+  - Tests cover each layer alone, invented flags being dropped, and no false alarms on real documents.
+- **Not done:**
+  - The "agreement" check (run twice and compare). With caching it would need a deliberate second call; deferred.
+  - The detective (stretch).
+
+### D21. Review as recruiter and engineer, and the changes it led to (2026-12-02)
+
+- **The user's key insight: separate validating the reader from approving rules.**
+  - The accuracy jump on approval (95.95% → 97.18%) is only measurable because the demo replays history: the bulletins' start dates are in the past relative to the data.
+  - A real bulletin usually arrives *before* its effective date, so there are no outcomes to backtest.
+  - **Rulebook page now shows, before approving:**
+    - which pending claims change verdict (always knowable);
+    - evidence from past outcomes *only when some exist* (true here, and for late-discovered rules like amendment 3);
+    - otherwise "nothing to compare against yet; checked as payer decisions come in".
+  - **Gate:** if past outcomes say the change makes predictions worse, a warning plus "Approve anyway" is required.
+  - **The accuracy progression** (June 95.95% → Northwind 97.18% → Harbor 98.07%) moved to the Validation page, as evidence that the *method* works.
+- **Bulk accept on Claims check (user's request):**
+  - The table is multi-select: one ticked claim shows its card; several show a summary and "Accept N fixes".
+  - **User's choice:** Review fixes (units or date) can be bulk-accepted, but only after ticking "I've checked the unit and date changes". The human sign-off stays explicit.
+  - The multi-select path isn't covered by an automated test, because Streamlit's test harness can't tick table rows. Checked by hand.
+  - **Follow-up (user):** while ticking several claims you couldn't see any single one. Now *clicking* a claim opens its card on the right, and *ticking* rows is only for bulk accept. The bulk bar sits under the table, using Streamlit's combined `["multi-row", "single-cell"]` selection.
+- **Guardrails as warnings, not caps (user's choice):**
+  - A warning when logged AI spend passes $5.
+  - Confirm-before-sending if a document's estimated cost exceeds $0.10. Ours are about $0.01.
+- **Validation page, three tabs:**
+  - **Claims check:** accuracy; false alarms vs misses (99.9% of flags were real denials; 94.4% of denials caught; $108,798 of $114,913 denied caught in advance; 1 false alarm); by payer; heatmap; mistakes.
+  - **AI rule reader:** 18/19 exact; progression; AI vs hand-checked; injection; cost per document.
+  - **Data and speed:** cleaning report; last saved benchmark.
+- **Code changes:**
+  - Installable package (`pip install -e .`, included in `requirements.txt`); removed the `sys.path` hacks.
+  - `plan_fix` is now one function per problem (`FIX_STEPS`), and `work_list_row` no longer modifies its inputs.
+  - `run_stage_2` is a ledger plus two named functions; `call_claude` is split into read-saved / ask / save.
+  - A single `nice_date` helper (`e4h/text.py`).
+  - The reader's measurements moved to `e4h/ai/evaluation.py`, shared by the script and the page so the numbers can't disagree.
+  - The benchmark saves its results for the page.
+- **Trade-off, corrected after measuring:**
+  - **First claim:** the cleaner `run_stage_2` was about 25% slower. That came from comparing benchmark runs made at different times, which is mostly noise.
+  - **Measured properly** (old version from git vs new, same data, best of 15 runs):
+    - the claim-by-claim pass: 77 → 85 ms;
+    - the whole engine: 177 → 184 ms for 4,376 claims.
+
+    That's **about 4%, roughly 2 µs per claim.**
+  - **Cause:** two function calls and a small dictionary per claim, totals looked up in a ledger dictionary rather than local variables, and the result table built from a list of dictionaries.
+  - **Lesson:** compare performance side by side under the same conditions, never across separate runs.
+- **Fragility found:** pages could only import `shared.py` if the main page had run first in the same process (true under `streamlit run`, accidental in tests). `test_app.py` now puts `app/` on the path explicitly.
+- **Tests:** 108, all passing, including `test_evaluation.py`, which pins the reader's measured results from saved answers.
+
+### D22. One rulebook version across the app; pages grouped by audience; amendment 3 kept (2026-12-02)
+
+- **Amendment 3 kept, clearly labelled (user's decision, after thinking about removing it):**
+  - **Why the user considered removing it:** it's in no payer document, only in Summit's denial remarks, and it comes from the agency's contract, which we don't have.
+  - **Measured cost of removing it:** accuracy 98.07% → 97.15%, and **7 pending claims ($513) would show as "Ready" but be denied.**
+  - **Kept** as a rule learned from denials, labelled everywhere as "Learned from denial remarks (no document)", with the inferred start date stated on the claim card.
+  - **How it was found (be accurate in interviews):** by hand during data exploration with Claude Code. Throwaway analysis spotted the remark and the July start. The app doesn't detect it; that's the detective, which is not built.
+- **One rulebook in use for the whole app (user's request):**
+  - Before, the Rulebook page experimented on a private copy while the other pages used the current rulebook.
+  - Now `shared.py` keeps a single rulebook in the session.
+  - Every page shows a banner naming the version, with "Back to current".
+  - "Start from June" on the Rulebook page switches the whole app; approving a bulletin updates it everywhere.
+  - Accepted fixes are cleared on a switch. Results are cached per version.
+  - **Under June, Claims check shows 356 ready instead of 376,** because the old rules (e.g. Northwind's 30-day limit before its extension to 45) wrongly flag claims.
+  - A test walks this across pages.
+- **Navigation grouped by audience (user's choice):**
+  - *For agency billers:* Claims check.
+  - *For Exchange4Health:* Rulebook, Validation.
+
+  In a real product agencies would not see the Rulebook or Validation pages. Validation is also the evidence page for the founders.
+- **The AI reader evaluation always uses the current rulebook,** because it measures the method, not the version in use.
+
 ### D8. Process decisions (2026-12-01)
 
 - **User's choices:**

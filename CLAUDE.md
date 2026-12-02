@@ -12,19 +12,27 @@ The approved design is recorded in `DECISIONS.md`.
   - `load.py`: data cleaning
   - `rules.py`: the rule template (pydantic) and the quote check
   - `engine.py`, `fixes.py`, `backtest.py`
-  - `ai/`: LLM client, rule reader
+  - `text.py`: shared formatting (dates)
+  - `ai/`: `client.py` (the only API caller), `reader.py` (rule reader), `evaluation.py` (measures the reader)
 - `config/reference_data.json`: payer spellings and names, and known service codes (data, not code).
 - `rulebooks/`: rulebooks as data.
   - `reference.json` is the hand-checked reference rulebook. Claude drafted it from the payer documents; the user reviews it. The AI rule reader is scored against it.
 - `app/`: Streamlit UI.
+  - `Home.py` is the entry point and sets up navigation by audience.
+  - Pages: `pages/claims_check.py` (agency billers); `pages/rulebook.py` and `pages/validation.py` (Exchange4Health).
+  - `shared.py` holds the one "rulebook in use" for the whole session, plus cached results per rulebook version.
 - `tests/`: pytest.
 - `scripts/benchmark.py`: scale benchmark (1×, 10× and 100× copies of the data).
+- `scripts/evaluate_reader.py`: scores the AI rule reader against the reference rulebook, the backtest, and a prompt-injection test.
+- `outputs/ai_cache/`: cached Claude answers. Committed, so the demo runs without a key.
 - `outputs/`: generated files (e.g. `predictions.csv`).
 
 ## Commands
+- Install: `pip install -r requirements.txt` (also installs this project as the `e4h` package, editable)
 - Activate the venv: `.\.venv\Scripts\Activate.ps1` (PowerShell)
 - Run the tests: `python -m pytest`
 - Run the app: `streamlit run app/Home.py`
+  - **Restart the app after changing `src/` or `app/shared.py`.** Streamlit reloads page files but keeps imported modules in memory, so a running app shows stale code (e.g. "module 'shared' has no attribute …").
 
 ## Code style
 - Write code a human can read top to bottom. Use small, single-purpose functions with plain names.

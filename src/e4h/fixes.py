@@ -20,6 +20,7 @@ from collections import defaultdict
 import pandas as pd
 
 from e4h.engine import CANT_CHECK, billable_units, modifier_rule_covers, rule_applies, run_engine
+from e4h.text import nice_date
 
 # Work-list categories, roughly in the order a biller would deal with them.
 FIX_DATA = "Can't check"                # data missing or unreadable - fix before anything else
@@ -127,10 +128,6 @@ def build_lookups(claims_to_fix, all_claims, auths, visits, rulebook):
 # Deciding the fix for one claim
 # ---------------------------------------------------------------------------
 
-def short_date(timestamp):
-    return f"{timestamp.day} {timestamp:%b %Y}"
-
-
 def unbilled_visit_next_door(claim, lookups):
     """A verified visit the day before or after that no claim bills yet - a likely date typo."""
     for days in [-1, 1]:
@@ -162,72 +159,97 @@ def was_paid(claim):
     return claim["status"] == "paid"
 
 
-def plan_fix(claim, lookups, results):
-    """What to do about one predicted denial.
+# Each fix step handles one kind of problem and returns (stop, changes):
+#   stop     (category, reason) when billing can't fix the claim, else None
+#   changes  list of (field, new value, reason) - reason None for a silent companion change
+# A step does nothing unless the claim broke the rule it handles.
 
-    Returns (stop, changes):
-      stop     (category, reason) if billing can't fix it, else None
-      changes  list of (field, new value, reason)
-    """
-    codes = claim["failed_codes"]
-    claim_id = claim["claim_id"]
-    changes = []
+def fix_late_filing(claim, lookups, results):
+    if "D03" not in claim["failed_codes"]:
+        return None, []
+    deadline = nice_date(lookups["deadline"][claim["claim_id"]])
+    return (LOST, f"Past the payer's filing limit (deadline was {deadline}). Can't be paid."), []
 
-    if "D03" in codes:
-        deadline = short_date(lookups["deadline"][claim_id])
-        return (LOST, f"Past the payer's filing limit (deadline was {deadline}). Can't be paid."), []
 
-    if "D05" in codes:
-        earlier = earlier_claim_for_same_service(claim, results)
-        if earlier is not None and was_paid(earlier):
-            if pd.isna(earlier["status"]):
-                state = "already in this batch and expected to be paid"
-            else:
-                state = "already paid"
-            return (DONT_SUBMIT, f"Duplicate of {earlier['claim_id']}, which is {state}."), []
-        if earlier is not None:
-            changes.append(("frequency_code", "7",
-                            f"{earlier['claim_id']} was denied, so resubmit this as a "
-                            f"correction of it (frequency code 7), not as a new claim."))
-            changes.append(("original_claim_id", earlier["claim_id"], None))
+def fix_duplicate(claim, lookups, results):
+    if "D05" not in claim["failed_codes"]:
+        return None, []
 
-    if "D01" in codes:
-        visit_id = claim["unverified_visit_id"]
-        if not pd.isna(visit_id):
-            status = lookups["visit_status"].get(visit_id, "not verified")
-            return (COORDINATOR, f"Visit {visit_id} is '{status}'. "
-                                 f"Ask the coordinator to resolve it before billing."), []
+    earlier = earlier_claim_for_same_service(claim, results)
+    if earlier is None:
+        return None, []
 
-        other_date = unbilled_visit_next_door(claim, lookups)
-        if other_date is None:
-            return (DONT_SUBMIT, "No record of a visit on this date. Don't bill it."), []
-
-        changes.append(("date_of_service", other_date,
-                        f"No visit on {short_date(claim['date_of_service'])}, but there's an "
-                        f"unbilled verified visit on {short_date(other_date)}. Check the date."))
-        # Everything else depends on the date, so re-check before fixing more.
-        return None, changes
-
-    if "D07" in codes or "D08" in codes:
-        valid_auth = lookups["valid_auth"].get(claim_id)
-        if valid_auth is None:
-            return (CASE_MANAGER, "No authorization on file covers this date. "
-                                  "Needs a new authorization."), []
-        if "D07" in codes:
-            reason = f"Add the authorization number: {valid_auth}."
+    if was_paid(earlier):
+        if pd.isna(earlier["status"]):
+            state = "already in this batch and expected to be paid"
         else:
-            reason = f"Use {valid_auth}. {claim['auth_id']} doesn't cover this patient, service or date."
-        changes.append(("auth_id", valid_auth, reason))
+            state = "already paid"
+        return (DONT_SUBMIT, f"Duplicate of {earlier['claim_id']}, which is {state}."), []
 
-    if "D04" in codes:
-        modifier = lookups["required_modifier"][claim_id]
-        changes.append(("modifier", modifier, f"This payer needs modifier {modifier} here."))
+    # The earlier claim was denied, so this is really a resubmission - send it as one.
+    reason = (f"{earlier['claim_id']} was denied, so resubmit this as a correction of it "
+              f"(frequency code 7), not as a new claim.")
+    return None, [("frequency_code", "7", reason), ("original_claim_id", earlier["claim_id"], None)]
 
-    unit_stop, unit_changes = plan_unit_fix(claim, lookups)
-    if unit_stop:
-        return unit_stop, []
-    changes += unit_changes
 
+def fix_missing_visit(claim, lookups, results):
+    if "D01" not in claim["failed_codes"]:
+        return None, []
+
+    visit_id = claim["unverified_visit_id"]
+    if not pd.isna(visit_id):
+        status = lookups["visit_status"].get(visit_id, "not verified")
+        return (COORDINATOR, f"Visit {visit_id} is '{status}'. "
+                             f"Ask the coordinator to resolve it before billing."), []
+
+    other_date = unbilled_visit_next_door(claim, lookups)
+    if other_date is None:
+        return (DONT_SUBMIT, "No record of a visit on this date. Don't bill it."), []
+
+    reason = (f"No visit on {nice_date(claim['date_of_service'])}, but there's an unbilled "
+              f"verified visit on {nice_date(other_date)}. Check the date.")
+    return None, [("date_of_service", other_date, reason)]
+
+
+def fix_authorization(claim, lookups, results):
+    codes = claim["failed_codes"]
+    if "D07" not in codes and "D08" not in codes:
+        return None, []
+
+    valid_auth = lookups["valid_auth"].get(claim["claim_id"])
+    if valid_auth is None:
+        return (CASE_MANAGER, "No authorization on file covers this date. Needs a new authorization."), []
+
+    if "D07" in codes:
+        reason = f"Add the authorization number: {valid_auth}."
+    else:
+        reason = f"Use {valid_auth}. {claim['auth_id']} doesn't cover this patient, service or date."
+    return None, [("auth_id", valid_auth, reason)]
+
+
+def fix_modifier(claim, lookups, results):
+    if "D04" not in claim["failed_codes"]:
+        return None, []
+    modifier = lookups["required_modifier"][claim["claim_id"]]
+    return None, [("modifier", modifier, f"This payer needs modifier {modifier} here.")]
+
+
+FIX_STEPS = [fix_late_filing, fix_duplicate, fix_missing_visit, fix_authorization, fix_modifier]
+
+
+def plan_fix(claim, lookups, results):
+    """What to do about one predicted denial: (stop, changes) - see the fix steps above."""
+    changes = []
+    for step in FIX_STEPS + [fix_units]:
+        stop, step_changes = step(claim, lookups, results)
+        if stop:
+            return stop, []
+        changes += step_changes
+
+        moved_date = any(field == "date_of_service" for field, _, _ in step_changes)
+        if moved_date:
+            # Everything else depends on the date, so re-check before fixing more.
+            break
     return None, changes
 
 
@@ -235,7 +257,7 @@ def units_left_text(n):
     return "no units left" if n == 0 else f"only {n} units left"
 
 
-def plan_unit_fix(claim, lookups):
+def fix_units(claim, lookups, results):
     """Bring units down to what the visits, whole-hour rule, daily cap and authorization allow."""
     codes = claim["failed_codes"]
     claim_id = claim["claim_id"]
@@ -306,41 +328,59 @@ def build_work_list(claims, auths, visits, rulebook):
     stopped = {}                 # claim_id -> (category, reason) when billing can't fix it
     actions = defaultdict(list)  # claim_id -> what we told the biller to change
 
+    for claim_id in pending_ids:
+        if first_results.at[claim_id, "predicted_status"] == CANT_CHECK:
+            problem = first_results.at[claim_id, "data_problem"]
+            stopped[claim_id] = (FIX_DATA, problem + " Fix the claim data, then re-check.")
+
     for _ in range(MAX_ROUNDS):
-        to_fix = [
-            claim_id for claim_id in pending_ids
-            if results.at[claim_id, "predicted_status"] == "denied" and claim_id not in stopped
-        ]
-        if not to_fix:
-            break
-
-        lookups = build_lookups(results.loc[to_fix], results, auths, visits, rulebook)
-        changed_patients = set()
-
-        for claim_id in to_fix:
-            claim = results.loc[claim_id]
-            stop, changes = plan_fix(claim, lookups, results)
-            if stop:
-                stopped[claim_id] = stop
-                continue
-            for field, new_value, reason in changes:
-                if not same_value(corrected.at[claim_id, field], new_value):
-                    corrected.at[claim_id, field] = new_value
-                    changed_patients.add(claim["patient_id"])
-                    if reason:
-                        actions[claim_id].append(reason)
-
+        changed_patients = run_fix_round(results, corrected, pending_ids, stopped, actions,
+                                         auths, visits, rulebook)
         if not changed_patients:
             break
-
         rechecked = recheck_patients(corrected, changed_patients, auths, visits, rulebook)
         results = pd.concat([results.drop(rechecked.index), rechecked])
 
     rows = [
-        work_list_row(claim_id, first_results, results, original, corrected, stopped, actions)
+        work_list_row(claim_id, first_results.loc[claim_id], results.loc[claim_id],
+                      changed_fields(claim_id, original, corrected),
+                      stopped.get(claim_id), actions[claim_id])
         for claim_id in pending_ids
     ]
     return pd.DataFrame(rows), first_results
+
+
+def run_fix_round(results, corrected, pending_ids, stopped, actions, auths, visits, rulebook):
+    """Plan a fix for every pending claim still predicted to be denied.
+
+    Writes the changes into `corrected`, records stops and reasons, and returns
+    the patients whose claims changed (the only ones that need re-checking).
+    """
+    to_fix = [
+        claim_id for claim_id in pending_ids
+        if results.at[claim_id, "predicted_status"] == "denied" and claim_id not in stopped
+    ]
+    if not to_fix:
+        return set()
+
+    lookups = build_lookups(results.loc[to_fix], results, auths, visits, rulebook)
+    changed_patients = set()
+
+    for claim_id in to_fix:
+        claim = results.loc[claim_id]
+        stop, changes = plan_fix(claim, lookups, results)
+        if stop:
+            stopped[claim_id] = stop
+            continue
+        for field, new_value, reason in changes:
+            if same_value(corrected.at[claim_id, field], new_value):
+                continue
+            corrected.at[claim_id, field] = new_value
+            changed_patients.add(claim["patient_id"])
+            if reason:
+                actions[claim_id].append(reason)
+
+    return changed_patients
 
 
 def changed_fields(claim_id, original, corrected):
@@ -365,21 +405,12 @@ def categorise(passes, changes, stop):
     return NEEDS_REVIEW
 
 
-def work_list_row(claim_id, first_results, results, original, corrected, stopped, actions):
-    before = first_results.loc[claim_id]
-    after = results.loc[claim_id]
-
-    if before["predicted_status"] == CANT_CHECK:
-        stopped[claim_id] = (FIX_DATA, before["data_problem"] + " Fix the claim data, then re-check.")
-
-    changes = changed_fields(claim_id, original, corrected)
-    stop = stopped.get(claim_id)
-    passes = stop is None and after["predicted_status"] == "paid"
-
+def notes_for(before, after, changes, stop, actions, passes):
+    """What the biller is told about one claim."""
     if stop:
         notes = [stop[1]]
     else:
-        notes = list(actions[claim_id])
+        notes = list(actions)
 
     # Fixes ran out without making it pass, and nothing said why billing can't fix it.
     if not stop and not passes:
@@ -392,8 +423,14 @@ def work_list_row(claim_id, first_results, results, original, corrected, stopped
     if knock_on:
         notes.insert(0, "This claim was fine until an earlier claim for the same patient was "
                         "fixed - that fix uses units this one needed.")
+    return notes
 
+
+def work_list_row(claim_id, before, after, changes, stop, actions):
+    """One work-list row. before/after are the claim's verdicts before and after the fixes."""
+    passes = stop is None and after["predicted_status"] == "paid"
     was_denied = before["predicted_status"] == "denied"
+
     recovered = 0.0
     if passes and was_denied:
         rate = before["billed_amount"] / before["units"]
@@ -412,7 +449,7 @@ def work_list_row(claim_id, first_results, results, original, corrected, stopped
         "predicted_code": before["predicted_code"],
         "failed_codes": before["failed_codes"],
         "category": categorise(passes, changes, stop),
-        "actions": notes,
+        "actions": notes_for(before, after, changes, stop, actions, passes),
         "changes": changes,
         "passes_after_fix": passes,
         "amount_at_risk": before["billed_amount"] if was_denied else 0.0,

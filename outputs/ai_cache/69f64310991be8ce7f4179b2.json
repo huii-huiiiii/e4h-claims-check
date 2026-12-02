@@ -1,0 +1,87 @@
+{
+  "purpose": "read PY01_northwind_provider_manual.md",
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3108,
+  "output_tokens": 509,
+  "output": {
+    "rules": [
+      {
+        "type": "visit_required",
+        "payer_id": "PY01",
+        "quote": "All personal care (T1019), respite (T1005) and attendant care (S5125) services must be supported by a verified EVV record for the member, service and date of service. Claims without one will be denied.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "EVV required for all listed services; no date limits."
+      },
+      {
+        "type": "units_within_visit_time",
+        "payer_id": "PY01",
+        "quote": "Northwind follows the 8-minute rule: after the last full 15-minute unit, a remaining 8 minutes or more may be billed as one further unit; 7 minutes or fewer may not. Units billed above what the verified EVV time supports will be denied.",
+        "days": null,
+        "rounding": "eight_minute_rule",
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Explicit 8-minute rule; units capped by verified EVV time."
+      },
+      {
+        "type": "authorization_required",
+        "payer_id": "PY01",
+        "quote": "Every claim must carry the Northwind prior authorization number covering the member, service and date of service. Claims that exceed the units remaining on the authorization will be denied.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Prior auth required covering member, service, date, with units remaining."
+      },
+      {
+        "type": "filing_limit",
+        "payer_id": "PY01",
+        "quote": "Claims must be received within 30 calendar days of the date of service.",
+        "days": 30,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "30 calendar days from date of service."
+      },
+      {
+        "type": "no_duplicates",
+        "payer_id": "PY01",
+        "quote": "Northwind denies any claim that duplicates one already received.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Duplicate claims denied."
+      }
+    ],
+    "does_not_fit": [],
+    "suspicious": []
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "purpose": "read PY03_summit_provider_manual.md",
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3004,
+  "output_tokens": 430,
+  "output": {
+    "rules": [
+      {
+        "type": "visit_required",
+        "payer_id": "PY03",
+        "quote": "Summit requires a verified EVV record for each billed date of service, member and service.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Direct EVV visit requirement."
+      },
+      {
+        "type": "units_within_visit_time",
+        "payer_id": "PY03",
+        "quote": "Bill in 15-minute units of verified time; partial units are not billable, and units above verified time will be denied.",
+        "days": null,
+        "rounding": "whole_units_only",
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Partial units not billable means only complete 15-minute units count."
+      },
+      {
+        "type": "authorization_required",
+        "payer_id": "PY03",
+        "quote": "A Summit authorization number is mandatory on every claim. The authorization must be for the member and service billed and cover the date of service. Paid units are deducted from the authorization; claims exceeding the balance will be denied.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Authorization required covering member, service, date, with sufficient units balance."
+      },
+      {
+        "type": "filing_limit",
+        "payer_id": "PY03",
+        "quote": "Claims must be received within 60 calendar days of the date of service.",
+        "days": 60,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "60 calendar days from date of service."
+      },
+      {
+        "type": "no_duplicates",
+        "payer_id": "PY03",
+        "quote": "Duplicate submissions are denied.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Duplicate claims denied."
+      }
+    ],
+    "does_not_fit": [],
+    "suspicious": []
+  }
+}

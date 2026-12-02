@@ -1,0 +1,42 @@
+{
+  "purpose": "read PY01_northwind_bulletin_2026-07.md",
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 2910,
+  "output_tokens": 236,
+  "output": {
+    "rules": [
+      {
+        "type": "filing_limit",
+        "payer_id": "PY01",
+        "quote": "For dates of service on or after **1 August 2026**, claims must be received within **45 calendar days** of the date of service.",
+        "days": 45,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": "2026-08-01",
+        "until_date": null,
+        "note": "New 45-day limit applies to dates of service from 2026-08-01."
+      },
+      {
+        "type": "filing_limit",
+        "payer_id": "PY01",
+        "quote": "The 30-day limit continues to apply to earlier dates of service.",
+        "days": 30,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": "2026-07-31",
+        "note": "Old 30-day limit still applies before 1 August 2026, so until_date is 2026-07-31."
+      }
+    ],
+    "does_not_fit": [],
+    "suspicious": []
+  }
+}

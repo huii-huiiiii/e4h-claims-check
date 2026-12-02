@@ -9,12 +9,16 @@ def run_backtest(data, rulebook):
     """Run the engine over history + to-check claims, then score the history part."""
     claims = combine_claims(data.history, data.to_check)
     results = run_engine(claims, data.authorizations, data.evv, rulebook)
+    return results, score_history(results)
 
+
+def score_history(results):
+    """The history rows of engine results, with what happened vs what we predicted."""
     history = results[results["status"].notna()].copy()
     history["actual_code"] = history["denial_code"].fillna("paid")
     history["predicted"] = history["predicted_code"].fillna("paid")
     history["correct"] = history["actual_code"] == history["predicted"]
-    return results, history
+    return history
 
 
 def summarise(history):

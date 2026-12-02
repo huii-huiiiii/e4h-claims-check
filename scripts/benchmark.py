@@ -7,17 +7,16 @@ If time grows roughly in line with N, the engine scales linearly.
 Run:  python scripts/benchmark.py
 """
 
-import sys
 import time
 from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
 from e4h.engine import combine_claims, run_engine
 from e4h.load import load_all
 from e4h.rules import RULEBOOK_DIR, load_rulebook
+
+RESULTS_FILE = Path(__file__).resolve().parents[1] / "outputs" / "benchmark.csv"
 
 
 def make_copies(table, copies, id_columns):
@@ -47,11 +46,19 @@ def main():
     data = load_all()
     rulebook = load_rulebook(RULEBOOK_DIR / "reference.json")
 
+    rows = []
     print(f"{'copies':>7} {'claims':>9} {'seconds':>9} {'microseconds/claim':>20}")
     for copies in [1, 10, 100]:
         n_claims, seconds = time_engine(data, rulebook, copies)
         per_claim = seconds / n_claims * 1e6
         print(f"{copies:>7} {n_claims:>9,} {seconds:>9.2f} {per_claim:>20.1f}")
+        rows.append({"copies": copies, "claims": n_claims, "seconds": round(seconds, 2),
+                     "microseconds_per_claim": round(per_claim, 1)})
+
+    # Saved so the Validation page shows the last real measurement.
+    RESULTS_FILE.parent.mkdir(exist_ok=True)
+    pd.DataFrame(rows).to_csv(RESULTS_FILE, index=False)
+    print(f"Saved to {RESULTS_FILE}")
 
 
 if __name__ == "__main__":

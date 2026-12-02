@@ -1,0 +1,42 @@
+{
+  "purpose": "read PY02_harbor_bulletin_2026-08.md",
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 2881,
+  "output_tokens": 730,
+  "output": {
+    "rules": [
+      {
+        "type": "required_modifier",
+        "payer_id": "PY02",
+        "quote": "To support the state's weekend care differential, from dates of service on **1 September 2026**, personal care (T1019) delivered on a **Saturday or Sunday** must be billed with modifier **U3** instead of U2.",
+        "days": null,
+        "rounding": null,
+        "service_code": "T1019",
+        "modifier": "U3",
+        "which_days": "weekends",
+        "max_units": null,
+        "multiple": null,
+        "from_date": "2026-09-01",
+        "until_date": null,
+        "note": "Payer ID taken from the filename PY02, since the body does not state it. U3 applies to weekend T1019 from 2026-09-01."
+      },
+      {
+        "type": "required_modifier",
+        "payer_id": "PY02",
+        "quote": "Weekday T1019 continues to use U2.",
+        "days": null,
+        "rounding": null,
+        "service_code": "T1019",
+        "modifier": "U2",
+        "which_days": "weekdays",
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Payer ID taken from the filename PY02. Weekday T1019 keeps U2 with no date limit, since the notice states it continues."
+      }
+    ],
+    "does_not_fit": [],
+    "suspicious": []
+  }
+}

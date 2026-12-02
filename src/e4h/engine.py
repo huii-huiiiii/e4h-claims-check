@@ -242,73 +242,82 @@ def stage_2_settings(claims, rulebook):
     return settings
 
 
+def new_ledger():
+    """Running totals of what's been billed and paid so far, in submission order."""
+    return {
+        "paid_on_auth": defaultdict(int),   # auth_id -> units paid
+        "paid_on_day": defaultdict(int),    # (payer, patient, date) -> units paid
+        "billed": set(),                    # (payer, patient, date, service) already submitted
+    }
+
+
+def check_against_earlier_claims(row, ledger):
+    """D05, D06 and D02 for one claim, given every claim submitted before it."""
+    day_key = (row.payer_id, row.patient_id, row.date_of_service)
+    bill_key = day_key + (row.service_code,)
+
+    # D05 - a new claim for something already billed. Corrected claims
+    # (frequency 7) are processed in their own right, so they're exempt.
+    duplicate = row.check_duplicates and row.frequency_code == "1" and bill_key in ledger["billed"]
+
+    # D06 - patient's paid units for the day would go over the cap.
+    day_left = pd.NA
+    over_daily_max = False
+    if not pd.isna(row.daily_max):
+        day_left = row.daily_max - ledger["paid_on_day"][day_key]
+        over_daily_max = row.units > day_left
+
+    # D02 - not enough units left on the authorization. Only meaningful when
+    # the claim quotes a valid authorization.
+    auth_left = pd.NA
+    over_balance = False
+    if row.check_balance and not row.has_auth_problem:
+        auth_left = row.units_authorized - ledger["paid_on_auth"][row.auth_id]
+        over_balance = row.units > auth_left
+
+    return {"D05": duplicate, "D06": over_daily_max, "D02": over_balance,
+            "auth_units_left": auth_left, "day_units_left": day_left}
+
+
+def record_in_ledger(row, outcome, ledger):
+    """Add this claim to the running totals. Only a paid claim uses up units."""
+    day_key = (row.payer_id, row.patient_id, row.date_of_service)
+    ledger["billed"].add(day_key + (row.service_code,))
+
+    # Real outcome if we have one, otherwise our prediction.
+    if pd.isna(row.status):
+        paid = not (row.failed_stage_1 or outcome["D05"] or outcome["D06"] or outcome["D02"])
+    else:
+        paid = row.status == "paid"
+
+    if paid:
+        ledger["paid_on_auth"][row.auth_id] += row.units
+        ledger["paid_on_day"][day_key] += row.units
+
+
 def run_stage_2(claims, broken, rulebook):
-    """Walk through claims in submission order, tracking what's been billed and paid."""
+    """Walk through claims in submission order, checking each against the ones before it."""
     rows = claims[["payer_id", "patient_id", "service_code", "date_of_service", "units",
                    "auth_id", "units_authorized", "frequency_code", "status"]].copy()
     rows = rows.join(stage_2_settings(claims, rulebook))
     rows["has_auth_problem"] = broken["D07"] | broken["D08"]
     rows["failed_stage_1"] = broken.any(axis=1)
 
-    units_paid_on_auth = defaultdict(int)   # auth_id -> units paid so far
-    units_paid_on_day = defaultdict(int)    # (payer, patient, date) -> units paid so far
-    already_billed = set()                  # (payer, patient, service, date)
-
-    duplicate = []
-    over_daily_max = []
-    over_auth_balance = []
-    auth_units_left = []    # kept as evidence for fixes and the UI
-    day_units_left = []
-
+    ledger = new_ledger()
+    outcomes = []
     for row in rows.itertuples():
-        day_key = (row.payer_id, row.patient_id, row.date_of_service)
-        bill_key = day_key + (row.service_code,)
+        outcome = check_against_earlier_claims(row, ledger)
+        record_in_ledger(row, outcome, ledger)
+        outcomes.append(outcome)
 
-        # D05 - a new claim for something already billed. Corrected claims
-        # (frequency 7) are processed in their own right, so they're exempt.
-        is_duplicate = (
-            row.check_duplicates
-            and row.frequency_code == "1"
-            and bill_key in already_billed
-        )
-        already_billed.add(bill_key)
+    # Named columns, so an empty batch still has them.
+    columns = ["D05", "D06", "D02", "auth_units_left", "day_units_left"]
+    outcomes = pd.DataFrame(outcomes, index=claims.index, columns=columns)
+    for code in ["D05", "D06", "D02"]:
+        broken[code] = outcomes[code].astype(bool)
 
-        # D06 - patient's paid units for the day would go over the cap.
-        day_left = pd.NA
-        is_over_daily_max = False
-        if not pd.isna(row.daily_max):
-            day_left = row.daily_max - units_paid_on_day[day_key]
-            is_over_daily_max = row.units > day_left
-
-        # D02 - not enough units left on the authorization. Only meaningful
-        # when the claim quotes a valid authorization.
-        auth_left = pd.NA
-        is_over_balance = False
-        if row.check_balance and not row.has_auth_problem:
-            auth_left = row.units_authorized - units_paid_on_auth[row.auth_id]
-            is_over_balance = row.units > auth_left
-
-        # Did it get paid? Real outcome if we have one, otherwise our prediction.
-        if pd.isna(row.status):
-            any_failure = row.failed_stage_1 or is_duplicate or is_over_daily_max or is_over_balance
-            paid = not any_failure
-        else:
-            paid = row.status == "paid"
-
-        if paid:
-            units_paid_on_auth[row.auth_id] += row.units
-            units_paid_on_day[day_key] += row.units
-
-        duplicate.append(is_duplicate)
-        over_daily_max.append(is_over_daily_max)
-        over_auth_balance.append(is_over_balance)
-        auth_units_left.append(auth_left)
-        day_units_left.append(day_left)
-
-    broken["D05"] = duplicate
-    broken["D06"] = over_daily_max
-    broken["D02"] = over_auth_balance
-    return broken, auth_units_left, day_units_left
+    # The units left are kept as evidence for the fixes and the UI.
+    return broken, list(outcomes["auth_units_left"]), list(outcomes["day_units_left"])
 
 
 # ---------------------------------------------------------------------------

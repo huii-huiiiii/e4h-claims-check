@@ -1,0 +1,102 @@
+{
+  "purpose": "read PY02_harbor_provider_manual.md",
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3095,
+  "output_tokens": 527,
+  "output": {
+    "rules": [
+      {
+        "type": "visit_required",
+        "payer_id": "PY02",
+        "quote": "Harbor pays only for care supported by a verified EVV visit on the date of service for the same member and service.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Verified EVV visit needed for same member, service and date."
+      },
+      {
+        "type": "units_within_visit_time",
+        "payer_id": "PY02",
+        "quote": "Only complete 15-minute increments of verified time may be billed. Partial units are not billable.",
+        "days": null,
+        "rounding": "whole_units_only",
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Only complete 15-minute units count, so whole_units_only."
+      },
+      {
+        "type": "authorization_required",
+        "payer_id": "PY02",
+        "quote": "Claims must reference the member's current Harbor authorization for the service billed. Units are drawn down as claims are paid; claims above the remaining balance are denied.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Authorization with sufficient remaining units required."
+      },
+      {
+        "type": "required_modifier",
+        "payer_id": "PY02",
+        "quote": "Personal care (T1019) must be billed with modifier **U2**.",
+        "days": null,
+        "rounding": null,
+        "service_code": "T1019",
+        "modifier": "U2",
+        "which_days": "all",
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "No day restriction stated, so all days."
+      },
+      {
+        "type": "daily_unit_max",
+        "payer_id": "PY02",
+        "quote": "A member may receive no more than **32 units per day** across all HCBS services combined.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": 32,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Cap of 32 units per day across all services."
+      },
+      {
+        "type": "no_duplicates",
+        "payer_id": "PY02",
+        "quote": "Harbor checks every claim against its claims history and denies duplicates.",
+        "days": null,
+        "rounding": null,
+        "service_code": null,
+        "modifier": null,
+        "which_days": null,
+        "max_units": null,
+        "multiple": null,
+        "from_date": null,
+        "until_date": null,
+        "note": "Duplicate claims are denied."
+      }
+    ],
+    "does_not_fit": [],
+    "suspicious": []
+  }
+}
