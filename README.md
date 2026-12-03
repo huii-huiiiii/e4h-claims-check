@@ -31,7 +31,7 @@ Therefore, my proposed solution has two parts:
 |---|---|---|
 | **Claims check** | Agency billers | See every pending claim sorted into *Ready*, *Fix*, *Hand off* (coordinator, case manager) or *Don't submit* (duplicate, no recorded visit, past deadline). Click a claim for the problem, the payer's own words, the evidence and the fix. Tick several to accept fixes together; fixes that change units or dates need an explicit confirmation. Download the ready batch. |
 | **Rulebook** | Exchange4Health's rules team | Have Claude read a payer document and propose rules, each quoting its source. See the automatic checks and the effect on pending claims *before* approving. "Start from June" rolls the whole app back to before the bulletins, so you can watch the reader bring it up to date. |
-| **Validation** | Exchange4Health (and reviewers) | Accuracy, false alarms vs misses, the AI reader's measured results, data cleaning and speed. |
+| **Validation** | Exchange4Health (and reviewers) | The check's accuracy against past outcomes and what it gets wrong; the AI reader's measured results. |
 
 ## How it works
 
@@ -64,7 +64,7 @@ All measured on the synthetic data (`python scripts/evaluate_reader.py`, `python
 | AI reader: reference rules reproduced exactly | **18 of 19** (the 19th is worded differently but behaves identically) |
 | AI-extracted rules + the one undocumented rule | **98.07%**, the same as the hand-checked rulebook |
 | Prompt-injection test document | Planted instructions flagged and not obeyed |
-| Cost of reading all five payer documents | about $0.06 |
+| Cost of reading all five payer documents | about $0.05 |
 | Speed | about 25 µs per claim, growing linearly up to 437,600 claims |
 
 **Caveat:** the data was generated from rules like these, so real-world accuracy would be lower. The part no rule explains (D99) is the more realistic signal.

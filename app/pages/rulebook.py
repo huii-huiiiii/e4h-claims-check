@@ -42,12 +42,6 @@ def source_for(path):
     return f"payers/{path.name}" if path.parent.name == "payers" else str(path)
 
 
-def short_name(document_name):
-    """'PY01_northwind_bulletin_2026-07.md' -> 'Northwind bulletin'."""
-    parts = document_name.removesuffix(".md").split("_")
-    return f"{parts[1].capitalize()} {parts[2]}" if len(parts) > 2 else document_name
-
-
 def check_summary(checks):
     failures = [f"{check}: {detail}" for check, outcome, detail in checks if outcome == FAIL]
     warnings = [f"{check}: {detail}" for check, outcome, detail in checks if outcome == WARN]
@@ -99,7 +93,7 @@ if june_column.button("Start from June", icon=":material/history:", width="stret
     st.rerun()
 
 spend = total_spend()
-approved = ", ".join(short_name(doc) for doc in st.session_state.approvals) or "nothing yet"
+approved = ", ".join(shared.short_name(doc) for doc in st.session_state.approvals) or "nothing yet"
 st.caption(f"Approved in this session: {approved} · AI spend so far: ${spend:.2f}")
 if spend > SPEND_WARNING:
     st.warning(f"AI spend has passed ${SPEND_WARNING:.0f}. Saved answers cost nothing, but new "
@@ -252,7 +246,7 @@ def show_approval(approvable, tampered):
         if st.button(button_label, type="primary", icon=":material/check:", disabled=not confirmed):
             st.session_state.approvals[name] = (rulebook.model_dump_json(), after.model_dump_json())
             base = JUNE.split(" (")[0] if label != shared.CURRENT else "Current rulebook"
-            approved_names = ", ".join(short_name(doc) for doc in st.session_state.approvals)
+            approved_names = ", ".join(shared.short_name(doc) for doc in st.session_state.approvals)
             shared.use_rulebook(after, f"{base} + {approved_names}")
             st.rerun()
 

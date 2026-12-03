@@ -5,7 +5,6 @@ shows results for the same version. Checking all claims against a rulebook is
 cached per version - switching back to one already checked is instant.
 """
 
-import math
 from types import SimpleNamespace
 
 import pandas as pd
@@ -34,9 +33,6 @@ PROBLEMS = {
     "D09": "More units than the visit time",
     "D10": "Not billed in whole hours",
 }
-
-# Light-to-dark steps of one blue ramp - for magnitude only (heatmap cells).
-BLUE_STEPS = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
 
 
 CURRENT = "Current rulebook"
@@ -160,6 +156,12 @@ def payer_name(payer_id):
     return PAYER_NAMES.get(payer_id, payer_id)
 
 
+def short_name(document_name):
+    """'PY01_northwind_bulletin_2026-07.md' -> 'Northwind bulletin'."""
+    parts = document_name.removesuffix(".md").split("_")
+    return f"{parts[1].capitalize()} {parts[2]}" if len(parts) > 2 else document_name
+
+
 def is_learned(rule):
     """A rule learned from the payer's denial remarks rather than read from a document."""
     return rule.source == "claims_history.csv"
@@ -228,16 +230,3 @@ def show_evidence(claim, rulebook, visits):
     else:
         st.write(f"Filing deadline: {short_date(deadline)}. "
                  f"Planned submission: {short_date(claim['submitted_date'])}.")
-
-
-def heat_cell(value, largest):
-    """Background for a count in the heatmap: one blue hue, darker = more."""
-    if value == 0:
-        return "color: #c2c2c2"
-
-    # Log scale, so the huge paid/paid cell doesn't wash out all the small ones.
-    position = math.log(value + 1) / math.log(largest + 1)
-    step = min(int(position * len(BLUE_STEPS)), len(BLUE_STEPS) - 1)
-
-    text_colour = "#ffffff" if step >= 3 else "#191919"
-    return f"background-color: {BLUE_STEPS[step]}; color: {text_colour}"
