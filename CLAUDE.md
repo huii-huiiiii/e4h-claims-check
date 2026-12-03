@@ -4,7 +4,7 @@ Take-home prototype for Resonance. A pre-submission claims checker for home care
 - A deterministic rules engine predicts payer denials and suggests verified fixes.
 - An AI "rule reader" turns payer documents into rule proposals that a human approves.
 
-The approved design is recorded in `DECISIONS.md`.
+The approved design is recorded in `DECISIONS.md` (a local file, kept out of the repo).
 
 ## Layout
 - `data/raw/`: supplied synthetic data. **Read-only: never modify.** All cleaning happens in code (`src/e4h/load.py`).

@@ -4,25 +4,25 @@ A pre-submission claims check for home care agency billers, with an AI rule read
 
 ## The problem I chose
 
-In the data pack, **29% of past claims were denied: $115k of $377k billed.** Exploring the data showed two things:
+In the data pack, **29% of past claims were denied: $115k of $377k billed.** Exploring the data showed three things:
 
 1. **Denials follow the payers' rules almost exactly.** A deterministic replication of the rules matches 98% of past outcomes. The rest is "contact payer" noise (D99) that no rule explains.
-2. **The hard part is *knowing* the rules, not applying them.**
-   - They're scattered across manuals and bulletins.
-   - Two changed mid-year with effective dates.
-   - One (Summit's whole-hours rule) is in no document at all, only in the payer's denial remarks.
-   - Some checks depend on earlier claims: authorization balances and daily caps.
+2. **Applying the rules is straightforward once you know them.** Some checks depend on earlier claims (authorization balances, daily caps, duplicates), so claims have to be checked together in the order they were submitted. It's fiddly, but ordinary code handles it well.
+3. **Knowing the rules is the hard part, and that's where an LLM helps.**
+   - They're written in prose and spread across manuals and bulletins.
+   - Two of them changed mid-year, from a set date.
+   - One (Summit's whole-hours rule) isn't written down anywhere. It only shows up in the payer's denial remarks.
 
-So I built two things:
-- **A check that runs on every claim before it's sent and says exactly how to fix it.** That part is rule-based code.
-- **An AI rule reader that turns payer documents into checked, cited rules** for a person to approve. That's where language understanding is genuinely needed.
+Therefore, my proposed solution has two parts:
+- **A check that runs on every claim before it's sent and says exactly how to fix it.** This is plain rule-based code, so it's fast and gives the same answer every time.
+- **An AI rule reader that turns payer documents into checked, cited rules** for a person to approve. This is the only part that uses an LLM, because it means reading documents.
 
 **Left out on purpose:**
 - Predicting D99 denials.
 - Checks at scheduling or clock-out time.
 - Automatic submission.
 - Payroll.
-- The "rule detective" that would learn undocumented rules from denials (see next steps).
+- Rule discovery: learning undocumented rules from denials (see next steps).
 
 ## What it does
 
@@ -95,9 +95,8 @@ Other scripts:
 
 ## Assumptions
 
-- **Dates:** slashed dates are month-first (MM/DD/YYYY). In 606 of them the second number exceeds 12, and the first never does.
 - **Exact duplicate rows** in the history (32) are export copies, not resubmissions. They're identical in every field, and 27 were "paid" twice.
-- **Ordering:** claims are processed in submission order, with ties broken by claim ID. Pending claims draw on the same authorizations as the history.
+- **Ordering:** claims are processed in the order they were submitted. Submission dates have no time of day, so claims sent on the same day are taken in claim ID order. This only matters when they compete for the same authorization units or daily cap. Pending claims draw on the same authorizations as the history.
 - **Reporting order:** which code a payer reports when several rules break is inferred from history.
 - **Summit's whole-hours rule** (contract amendment 3) applies from 1 July 2026. Both the rule and the date are inferred from denial remarks; no document states them.
 - **Fixes:** a fix that reduces units is re-priced at the claim's own rate per unit.
@@ -108,33 +107,48 @@ Other scripts:
 - **The backtest validates rules only where outcomes exist after a rule's start date.** That's true here because the demo replays history. A bulletin for future dates is judged on its checks, and on outcomes as they arrive.
 - **The rule template covers the rule types in the data.** A new kind of rule (e.g. by submission date, or for one agency) needs a new rule type in code. The reader lists such rules as "doesn't fit" rather than forcing them into the template.
 - **A believable planted rule can't be told apart from a real one by any check.** That's why every rule change needs human approval and should only come from verified payer sources.
-- **Prototype only:** files instead of a database, no user accounts or audit log, and accepted fixes last only for the session.
+- **Prototype only:** files instead of a database, no user accounts or audit log, and accepted fixes last only for the session. Billers can accept suggested fixes but can't edit a claim by hand or override a warning.
 
 ## Next steps
 
-1. **Rule detective:** when denials the rulebook can't explain pile up for a payer, ask Claude for the missing rule and backtest it. On this data it would find Summit's whole-hours rule, the only gap between the AI rulebook and the hand-checked one. Because Exchange4Health sees every agency's denials, it could warn all agencies billing a payer within weeks.
-2. **Check earlier in the process:** at scheduling (authorization balance, daily cap) and at clock-out (visit time vs planned units), where those problems are cheaper to fix.
-3. **Production shape:**
-   - an API inside Exchange4Health's billing screens;
-   - an indexed database with a running authorization ledger;
+1. **Rule discovery:** when denials the rulebook can't explain pile up for a payer, ask Claude for the missing rule and backtest it. On this data it would find Summit's whole-hours rule, the only gap between the AI rulebook and the hand-checked one. Because Exchange4Health sees every agency's denials, it could warn all agencies billing a payer within weeks.
+2. **Fit it into the billing screens billers already use.** Exchange4Health already turns EVV visits into claims inside its own billing product, so the check belongs as a step in that flow, just before a batch goes to the payer, rather than as a separate website. I haven't seen those screens, so this is the shape rather than the detail:
+   - each claim's result and suggested fix shown next to the claim;
+   - billers can still edit a claim by hand, and it's re-checked straight away;
+   - billers can submit despite a warning by giving a reason. Those overrides also show where the rulebook is wrong.
+3. **Check earlier in the process:** at scheduling (authorization balance, daily cap) and at clock-out (visit time vs planned units), where those problems are cheaper to fix.
+4. **Production shape:**
+   - an API that the billing screens call;
+   - a database that keeps a running balance for each authorization, updated as claims are paid, instead of replaying the whole history each time;
    - results computed when data changes, not when someone logs in;
-   - an audit log of approvals;
+   - an audit log of approvals and overrides;
    - agencies uploading their contracts for the reader.
-4. **Measure success after deployment:** clean-claim rate, denial rate, days to cash, and how often billers accept each kind of fix (so safe fix types can earn more autonomy).
+5. **Measure success after deployment:** clean-claim rate, denial rate, days to cash, and how often billers accept each kind of fix (so safe fix types can earn more autonomy).
 
 ## How I worked with Claude Code
 
-I used Claude Code in VS Code throughout: to explore the data, write the code and tests, and run the app. The Claude API (Sonnet 5.5) is used inside the app for the rule reader. I used no other AI tools.
+I used Claude Code in VS Code throughout, and the Claude API (Sonnet 5.5) inside the app for the rule reader. I used no other AI tools.
 
-I made the decisions, and `DECISIONS.md` records each one with its evidence and who raised it. Some examples:
+**How I split the work:** I set the direction, the constraints and the checks. Claude wrote most of the code, and I reviewed it until I could explain it.
+- **Plan before code.** We explored the data and agreed the design in plan mode before writing any code. I kept a decision log throughout, with the evidence for each decision and who raised it.
+- **Standing rules in `CLAUDE.md`,** which Claude follows every session:
+  - rule logic in code, rule values in data;
+  - no LLM call per claim;
+  - simple, readable code: small functions, one step per line, no classes or abstraction unless they earn their place;
+  - AI answers cached, the API key under its own name, and no commits without my approval.
+- **Nothing counted as done until it was checked:** unit tests for each rule type (121 in total), a backtest against 3,830 past outcomes, and review passes I asked for (one as a Resonance reviewer would read it, then a final audit).
+
+**Decisions I made, some examples:**
 - **Reframing the work around fixes,** not just predictions.
+- **Keeping rule logic in code and rule values in data,** after asking whether "AI pre-filling rules" meant AI writing code that nobody checks.
+- **Asking whether the engine was vectorised or parallelised.** It wasn't, and it had a slow lookup scan. The rewrite checks whole columns at once, then makes one pass in submission order.
 - **Challenging whether duplicate rows were real duplicate claims.** We tested both readings.
 - **Separating "approve a rule" from "measure accuracy",** since a new rule has no outcomes yet.
 - **Insisting the AI flag planted instructions** rather than silently ignore them.
-- **Keeping one rulebook version consistent across the whole app.**
+- **Cutting the first version of the app back** to what the demo needs, and keeping one rulebook version consistent across it.
 
 Claude Code also got things wrong, and the tests or my questions caught them:
-- An unknown payer came out as "paid" with no checks.
+- An unknown payer came out as "paid" with no checks. This was found when I asked whether the code could cope with unexpected input.
 - A new weekend rule wrongly ended the weekday rule.
 - An evaluation script blocked a correct rule for the wrong reason.
 - A claimed 25% slowdown turned out to be measurement noise (4% when measured properly).
