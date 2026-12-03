@@ -4,11 +4,10 @@ A pre-submission claims check for home care agency billers, with an AI rule read
 
 ## The problem I chose
 
-In the data pack, **29% of past claims were denied: $115k of $377k billed.** Exploring the data showed three things:
+In the data pack, **29% of past claims were denied: $115k of $377k billed.** Exploring the data showed two things:
 
 1. **Denials follow the payers' rules almost exactly.** A deterministic replication of the rules matches 98% of past outcomes. The rest is "contact payer" noise (D99) that no rule explains.
-2. **Once you know a rule, checking claims against it is a job for code.** Most checks are simple, like "was the claim sent within 30 days of the visit?". A few depend on earlier claims, such as how many authorized units are left, so claims are worked through in the order they were sent.
-3. **The hard part is knowing what the rules are, and that's where an LLM helps.**
+2. **Determining and tracking the rules is the hard part, which is where an LLM helps.**
    - Each payer writes its rules in plain prose, across its own manuals and bulletins.
    - The rules change: two changed mid-year, each from a set date.
    - One (Summit's whole-hours rule) isn't written down at all. It only appears in Summit's denial remarks.
